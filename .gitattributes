@@ -1,0 +1,7 @@
+* text=auto eol=lf
+*.cs text diff=csharp
+*.sln text eol=crlf
+*.jpg binary
+*.png binary
+*.mp4 binary
+*.gif binary

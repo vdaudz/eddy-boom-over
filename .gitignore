@@ -1,0 +1,27 @@
+# Godot
+.godot/
+/game/.godot/
+*.translation
+export.cfg
+export_credentials.cfg
+/build/
+/exports/
+
+# .NET
+bin/
+obj/
+*.user
+*.suo
+.vs/
+.idea/
+TestResults/
+*.trx
+coverage*/
+
+# Dev outputs (screenshots, movies)
+/artifacts/
+*.avi
+
+# OS
+.DS_Store
+Thumbs.db
