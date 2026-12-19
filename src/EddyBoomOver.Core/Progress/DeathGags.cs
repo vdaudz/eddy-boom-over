@@ -1,0 +1,24 @@
+namespace EddyBoomOver.Core.Progress;
+
+/// <summary>Short French gag lines shown under "GAME OVER" (DR-07).</summary>
+public static class DeathGags
+{
+    private static readonly Dictionary<DeathCause, string[]> Lines = new()
+    {
+        [DeathCause.Explosion] = ["Calciné !", "Grillé comme un toast !", "Ça sent le roussi…", "Coiffure : explosive."],
+        [DeathCause.Toxic] = ["Dissous !", "Le bain était un peu trop vert.", "Glou… glou…", "Soupe de barbare."],
+        [DeathCause.Chomped] = ["Croqué !", "Miam, dit la plante.", "Pas végétarienne, celle-là.", "Mâché, recraché."],
+        [DeathCause.Octopus] = ["Englouti !", "Câlin de pieuvre fatal.", "Trois yeux, zéro pitié.", "Aspiré !"],
+        [DeathCause.Fall] = ["Disparu !", "Plouf… très loin.", "La gravité gagne toujours."],
+    };
+
+    public static string Title => "GAME OVER";
+
+    public static IReadOnlyList<string> For(DeathCause cause) => Lines[cause];
+
+    public static string Pick(DeathCause cause, int seed)
+    {
+        var lines = Lines[cause];
+        return lines[(int)((uint)seed % (uint)lines.Length)];
+    }
+}

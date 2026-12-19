@@ -1,0 +1,34 @@
+# CLAUDE.md — Eddy Boom Over
+
+Jeu de plateforme 2D cartoon (*Game Over* × *Exploding Kittens*). Godot **4.6 .NET**, C# **.NET 10**.
+Langue de travail : français (docs, specs, messages). Code et identifiants : anglais.
+
+## Workflow obligatoire : SDD + TDD
+1. **Spec d'abord** : toute feature/changement de comportement commence dans `specs/NNN-*/spec.md`
+   (critères d'acceptation avec ID, ex. `CB-07`). Voir `specs/README.md`.
+2. **Test rouge** : écrire le test xUnit nommé d'après l'ID (`CB07_…`) dans `tests/EddyBoomOver.Core.Tests`.
+3. **Code vert** dans `src/EddyBoomOver.Core` (C# pur, **aucune dépendance Godot**).
+4. **Intégration Godot** mince dans `game/scripts` (lecture input → Core → rendu).
+5. Scénario in-engine si l'AC dépend de la physique/du rendu : `game/scripts/Dev/DevDirector.cs` (`--selftest`).
+6. Cocher `specs/NNN-*/tasks.md`, PR vers `main` (jamais de push direct).
+
+## Commandes
+```bash
+dotnet test tests/EddyBoomOver.Core.Tests            # tests unitaires (rapides, sans Godot)
+dotnet build game/EddyBoomOver.csproj                # compile le jeu
+godot --headless --path game --import                # 1re fois : import des ressources
+godot --headless --path game -- --selftest           # scénarios in-engine (exit code 0/1)
+godot --path game                                    # jouer
+godot --path game -- --screenshots=$PWD/artifacts/screenshots   # captures pour les PR
+```
+
+## Architecture
+- `src/EddyBoomOver.Core` : règles (motor, combat, ennemis, vies, tally, caméra, bindings, layout du niveau).
+- `game/scripts/World/GameWorld.cs` : orchestre une frame physique dans un ordre fixe, résout les interactions (AABB + explosions).
+- `game/scripts/Actors|World|UI|Fx` : nœuds Godot, dessin procédural (`Render/Toon.cs` : trait noir épais + aplats).
+- Pas de `.tscn` par entité : tout est construit depuis `LevelLayout` par `LevelBuilder`.
+
+## Contraintes
+- Moteur de rendu **Compatibility** obligatoire (Raspberry Pi / RetroPie). Testé par `ProjectContractTests`.
+- Inputs : passer par `GameActions` / `DefaultBindings` (jamais de touche en dur dans le jeu).
+- Commits : messages conventionnels (`feat:`, `fix:`, `test:`, `docs:`, `spec:`).

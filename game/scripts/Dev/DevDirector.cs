@@ -1,0 +1,362 @@
+using EddyBoomOver.Core.Enemies;
+using EddyBoomOver.Core.Input;
+using EddyBoomOver.Core.Player;
+using EddyBoomOver.Core.Progress;
+using EddyBoomOver.Game.Actors;
+using EddyBoomOver.Game.World;
+using Godot;
+using NVec = System.Numerics.Vector2;
+
+namespace EddyBoomOver.Game.Dev;
+
+/// <summary>
+/// Developer tooling driven by command-line user args (after "--"):
+///   --selftest            in-engine integration scenarios, exit code 0/1 (CI)
+///   --screenshots=DIR     scripted tour saving PNGs (docs, PR previews)
+///   --demo                scripted run through the level (use with --write-movie)
+/// </summary>
+public partial class DevDirector : Node
+{
+    private readonly GameWorld _w;
+    private readonly string _mode;
+    private readonly string _arg;
+    private readonly List<string> _failures = new();
+    private int _checks;
+
+    private DevDirector(GameWorld world, string mode, string arg)
+    {
+        _w = world;
+        _mode = mode;
+        _arg = arg;
+        Name = "DevDirector";
+        ProcessMode = ProcessModeEnum.Always;
+    }
+
+    public static void AttachIfRequested(GameWorld world)
+    {
+        var args = OS.GetCmdlineUserArgs();
+        if (args.Contains("--selftest")) world.AddChild(new DevDirector(world, "selftest", ""));
+        else if (args.FirstOrDefault(a => a.StartsWith("--screenshots=")) is { } s) world.AddChild(new DevDirector(world, "screenshots", s.Split('=', 2)[1]));
+        else if (args.Contains("--demo")) world.AddChild(new DevDirector(world, "demo", ""));
+    }
+
+    public override async void _Ready()
+    {
+        // A game over reloads the scene: only the first director runs.
+        if (GetTree().Root.HasMeta("dev_director_ran")) return;
+        GetTree().Root.SetMeta("dev_director_ran", true);
+        try
+        {
+            switch (_mode)
+            {
+                case "selftest": await SelfTest(); break;
+                case "screenshots": await Screenshots(_arg); break;
+                case "demo": await Demo(); break;
+            }
+        }
+        catch (Exception e)
+        {
+            GD.PrintErr($"[dev] {_mode} crashed: {e}");
+            GetTree().Quit(2);
+        }
+    }
+
+    // ================================================================= helpers
+
+    private PlayerNode P => _w.Player;
+    private BombCatNode Cat(int i) => _w.Nodes.Cats[i];
+    private ChomperNode Chomper => _w.Nodes.Chompers[0];
+    private OctopusNode Octo => _w.Nodes.Octopuses[0];
+
+    private async Task Frames(int n)
+    {
+        for (int i = 0; i < n; i++) await ToSignal(GetTree(), SceneTree.SignalName.PhysicsFrame);
+    }
+
+    private Task Seconds(float s) => Frames(Math.Max(1, (int)MathF.Ceiling(s * Engine.PhysicsTicksPerSecond)));
+
+    private async Task<bool> Until(Func<bool> cond, float timeout)
+    {
+        int frames = (int)(timeout * Engine.PhysicsTicksPerSecond);
+        for (int i = 0; i < frames; i++)
+        {
+            if (cond()) return true;
+            await Frames(1);
+        }
+
+        return cond();
+    }
+
+    private void Hold(PlayerInput input, float seconds = 999f) => P.ScriptedInput = new InputTimeline().Add(seconds, input);
+    private void Release() => P.ScriptedInput = new InputTimeline();
+
+    private async Task<bool> HoldUntil(PlayerInput input, Func<bool> cond, float timeout)
+    {
+        Hold(input);
+        bool ok = await Until(cond, timeout);
+        Release();
+        return ok;
+    }
+
+    private async Task Tap(PlayerInput input, float hold = 0.12f)
+    {
+        Hold(input, hold);
+        await Seconds(hold);
+        Release();
+    }
+
+    private static PlayerInput Move(float x, float y = 0f) => new(MoveX: x, MoveY: y);
+    private static PlayerInput JumpWhile(float x) => new(MoveX: x, JumpPressed: true, JumpHeld: true);
+    private static readonly PlayerInput Attack = new(AttackPressed: true);
+    private static readonly PlayerInput DefuseIn = new(DefusePressed: true);
+
+    private void Teleport(float x, float y, int facing = 1)
+    {
+        if (_w.Lives.IsDead) GD.PrintErr("[dev] teleport while dead: wait for respawn first");
+        _w.TeleportPlayer(new NVec(x, y));
+        P.Motor.ForceFacing(facing);
+    }
+
+    private void Check(string id, bool ok, string detail = "")
+    {
+        _checks++;
+        GD.Print($"[selftest] {(ok ? "PASS" : "FAIL")} {id} {detail}");
+        if (!ok) _failures.Add(id);
+    }
+
+    private async Task Shot(string dir, string name)
+    {
+        await ToSignal(RenderingServer.Singleton, RenderingServer.SignalName.FramePostDraw);
+        var img = GetViewport().GetTexture().GetImage();
+        var path = System.IO.Path.Combine(dir, name);
+        var err = img.SavePng(path);
+        GD.Print($"[screenshots] {path} {err}");
+    }
+
+    private async Task Alive()
+    {
+        await Until(() => !_w.Lives.IsDead, 3f);
+        await Frames(1);
+    }
+
+    private float CatDist(int i) => NVec.Distance(Cat(i).Model.Position, P.Feet);
+
+    // ================================================================= self test
+
+    private async Task SelfTest()
+    {
+        var l = _w.Layout;
+        await Seconds(0.8f);
+        Check("VS-02 spawn on floor", P.IsOnFloor() && MathF.Abs(P.Feet.X - l.PlayerSpawn.X) < 5f, $"feet={P.Feet}");
+
+        await HoldUntil(Move(1f), () => false, 0.5f);
+        Check("PM-01 runs right", P.Feet.X > l.PlayerSpawn.X + 150f, $"x={P.Feet.X:0}");
+
+        Teleport(280f, 1500f);
+        await Frames(3);
+        Check("CH-01 golden kitten", _w.Tally.GoldenKittens >= 1, $"n={_w.Tally.GoldenKittens}");
+
+        Teleport(430f, 1500f);
+        await Frames(3);
+        Check("CH-03 defuse kit", _w.Tally.DefuseKits == 1, $"kits={_w.Tally.DefuseKits}");
+
+        var cat0 = Cat(0);
+        Teleport(cat0.Model.Position.X - 100f, 1500f, 1);
+        Hold(DefuseIn, 0.05f);
+        await Frames(4);
+        Check("CB-08 defuse with kit", cat0.Model.State == BombCatState.Defused && _w.Tally.Defused == 1, $"state={cat0.Model.State}");
+
+        var cat1 = Cat(1);
+        int deaths = _w.Lives.DeathCount;
+        Teleport(cat1.Model.Position.X - 90f, cat1.Model.Position.Y, 1);
+        Hold(Attack, 0.05f);
+        await Frames(10);
+        Check("CB-07 bat launches cat", cat1.Model.State is BombCatState.Batted or BombCatState.Exploded, $"state={cat1.Model.State}");
+        await Until(() => cat1.Model.State == BombCatState.Exploded, 4f);
+        Check("CB-07 batted cat explodes", cat1.Model.State == BombCatState.Exploded);
+        Check("CB-07 batter survives", _w.Lives.DeathCount == deaths, $"deaths={_w.Lives.DeathCount}");
+
+        var tnt = _w.Nodes.Tnts[0];
+        Teleport(tnt.Model.Position.X - 70f, tnt.Model.Position.Y, 1);
+        await Frames(2);
+        Hold(Attack, 0.05f);
+        await Frames(10);
+        Check("CB-10 bat primes TNT", tnt.Model.State == TntState.Primed, $"state={tnt.Model.State}");
+        Teleport(2650f, 1500f, -1);
+        await Until(() => tnt.Model.State == TntState.Exploded, 2f);
+        Check("CB-10 TNT explodes", tnt.Model.State == TntState.Exploded);
+        Check("DR-04 checkpoint 0 reached", _w.Lives.CheckpointIndex == 0, $"cp={_w.Lives.CheckpointIndex}");
+
+        await Seconds(1.2f);
+        deaths = _w.Lives.DeathCount;
+        Teleport(1450f, 1700f);
+        await Until(() => _w.Lives.IsDead, 2f);
+        Check("DR-08 toxic pit kills", _w.Lives.LastCause == DeathCause.Toxic && _w.Lives.DeathCount == deaths + 1, $"cause={_w.Lives.LastCause}");
+        await Until(() => !_w.Lives.IsDead, 2f);
+        await Frames(2);
+        Check("DR-02 instant respawn at checkpoint", NVec.Distance(P.Feet, _w.Lives.RespawnPoint) < 10f && !P.IsDead, $"feet={P.Feet} rp={_w.Lives.RespawnPoint}");
+        Check("CH-07 collectibles kept", _w.Tally.GoldenKittens >= 1 && _w.Tally.Defused == 1);
+
+        await Seconds(1.2f);
+        Teleport(2960f, 1500f, 1);
+        await Until(() => _w.Lives.IsDead, 4f);
+        Check("CB-11 Gueule-Plante bites", _w.Lives.LastCause == DeathCause.Chomped, $"cause={_w.Lives.LastCause}");
+        await Until(() => !_w.Lives.IsDead, 2f);
+
+        Teleport(l.Exit.X - 60f, l.Exit.Y);
+        await Frames(5);
+        Check("VS-10 exit completes level", _w.IsComplete);
+
+        GD.Print($"[selftest] {_checks - _failures.Count}/{_checks} passed");
+        if (_failures.Count > 0) GD.PrintErr($"[selftest] FAILED: {string.Join(", ", _failures)}");
+        GetTree().Quit(_failures.Count == 0 ? 0 : 1);
+    }
+
+    // ================================================================= screenshots
+
+    private async Task Screenshots(string dir)
+    {
+        System.IO.Directory.CreateDirectory(dir);
+        await Seconds(1.2f);
+        await Shot(dir, "01-start.png");
+
+        // Bomb cat with lit fuse chasing the hero.
+        Teleport(640f, 1500f, 1);
+        await Until(() => Cat(0).Model.State == BombCatState.FuseLit, 3f);
+        await Seconds(0.4f);
+        await Shot(dir, "02-bomb-cat.png");
+        Teleport(Cat(0).Model.Position.X - 105f, 1500f, 1);
+        Hold(Attack, 0.05f);
+        await Until(() => P.Swing.IsHitboxActive && Cat(0).Model.State == BombCatState.Batted, 1f);
+        await Frames(3);
+        await Shot(dir, "03-whack.png");
+        await Until(() => Cat(0).Model.State == BombCatState.Exploded, 3f);
+        await Frames(4);
+        await Shot(dir, "04-boum.png");
+        await Alive();
+
+        // Rope bridge with the octopus up.
+        Teleport(1640f, _w.Layout.RopeBridges[0].SurfaceY(1640f) - 4f, 1);
+        await Until(() => Octo.Model.Phase == OctopusPhase.Up, 6f);
+        await Seconds(0.3f);
+        await Shot(dir, "05-bridge-octopus.png");
+
+        // Gueule-Plante telegraph + scaffolds + TNT.
+        await Alive();
+        Teleport(2780f, 1500f, 1);
+        await Until(() => Chomper.Model.JawOpenness > 0.85f, 4f);
+        await Shot(dir, "06-gueule-plante.png");
+
+        // Death gag.
+        await Alive();
+        Teleport(3250f, 1650f, 1);
+        await Until(() => _w.Lives.IsDead, 2f);
+        await Seconds(0.35f);
+        await Shot(dir, "07-game-over.png");
+        await Until(() => !_w.Lives.IsDead, 2f);
+
+        // Rope alcove.
+        await Alive();
+        await Seconds(1.1f);
+        Teleport(5400f, 1550f, 1);
+        await HoldUntil(Move(0f, -1f), () => P.Feet.Y < 1200f, 2f);
+        Hold(Move(0f, 0f));
+        await Seconds(0.2f);
+        await Shot(dir, "08-rope.png");
+
+        // Pause & level complete overlays.
+        GetTree().Paused = true;
+        await Frames(2);
+        await Shot(dir, "09-pause.png");
+        GetTree().Paused = false;
+        Teleport(_w.Layout.Exit.X - 300f, _w.Layout.Exit.Y, 1);
+        await HoldUntil(Move(1f), () => _w.IsComplete, 3f);
+        await Seconds(1.6f);
+        await Shot(dir, "10-complete.png");
+        GetTree().Quit();
+    }
+
+    // ================================================================= demo run
+
+    private async Task EnsureNear(float x, float y)
+    {
+        if (P.IsDead) await Until(() => !P.IsDead, 2f);
+        if (NVec.Distance(P.Feet, new NVec(x, y)) > 320f) Teleport(x, y);
+        await Frames(1);
+    }
+
+    private async Task Demo()
+    {
+        await Seconds(1.5f);
+
+        // 1. Meadow: kittens + pliers, defuse the first Chat-Bombe.
+        await HoldUntil(Move(1f), () => CatDist(0) < 260f || P.Feet.X > 1000f, 4f);
+        await Until(() => CatDist(0) < 125f, 3f);
+        await Tap(DefuseIn);
+        await Seconds(0.9f);
+
+        // 2. Ladder to the ledge, tacocat, back down.
+        await EnsureNear(1000f, 1500f);
+        await HoldUntil(Move(1f), () => P.Feet.X > 1180f, 2f);
+        await HoldUntil(Move(0f, -1f), () => P.Feet.Y <= 1101f && P.IsOnFloor() && !P.Motor.IsClimbing, 2.5f);
+        await HoldUntil(Move(-1f), () => P.Feet.X < 760f, 1.5f);
+        await Seconds(0.2f);
+        await HoldUntil(Move(1f), () => P.Feet.X > 1290f && P.IsOnFloor() && P.Feet.Y > 1400f, 3f);
+
+        // 3. Rope bridge: wait for the octopus to sink, then cross.
+        await HoldUntil(Move(1f), () => P.Feet.X > 1620f, 2f);
+        await Until(() => Octo.Model.Phase == OctopusPhase.Sinking, 6f);
+        await Until(() => Octo.Model.Phase == OctopusPhase.Submerged, 2f);
+        await HoldUntil(Move(1f), () => P.Feet.X > 2700f, 3f);
+
+        // 4. Gueule-Plante: wait right after a snap, bonk it, jump to the scaffold.
+        await EnsureNear(2700f, 1500f);
+        await HoldUntil(Move(1f), () => P.Feet.X > 2830f, 1f);
+        await Until(() => Chomper.Model.State == ChomperState.Snapping, 3f);
+        await Until(() => Chomper.Model.State == ChomperState.Waiting, 1f);
+        await HoldUntil(Move(1f), () => P.Feet.X > 2905f, 0.6f);
+        await Tap(Attack);
+        await Seconds(0.25f);
+        await HoldUntil(Move(1f), () => P.Feet.X > 3065f, 1f);
+        Hold(JumpWhile(1f), 0.35f);
+        await Seconds(0.35f);
+        await HoldUntil(Move(1f), () => P.Feet.X > 3275f && P.IsOnFloor(), 1.5f);
+
+        // 5. TNT: whack it and flee across the scaffolds to the cliff.
+        await EnsureNear(3280f, 1380f);
+        await Tap(Attack);
+        await HoldUntil(Move(1f), () => P.Feet.X > 3430f, 1f);
+        Hold(JumpWhile(1f), 0.35f);
+        await Seconds(0.35f);
+        await HoldUntil(Move(1f), () => P.Feet.X > 3790f, 1.5f);
+        Hold(JumpWhile(1f), 0.4f);
+        await Seconds(0.4f);
+        await HoldUntil(Move(1f), () => P.Feet.X > 3990f && P.IsOnFloor(), 1.5f);
+        await Seconds(0.3f);
+
+        // 6. Cliff: grab pliers, whack the second Chat-Bombe off the cliff.
+        await EnsureNear(4000f, 1100f);
+        await HoldUntil(Move(1f), () => CatDist(1) < 150f || P.Feet.X > 4550f, 3f);
+        await Tap(Attack);
+        await Seconds(1.6f);
+
+        // 7. Drop to the lowland, climb the rope to the alcove.
+        await HoldUntil(Move(1f), () => P.Feet.X > 4760f, 2f);
+        await HoldUntil(Move(1f), () => P.Feet.X > 5392f && P.IsOnFloor(), 3f);
+        await EnsureNear(5400f, 1550f);
+        await HoldUntil(Move(0f, -1f), () => P.Feet.Y <= 901f && P.IsOnFloor() && !P.Motor.IsClimbing, 3f);
+        await HoldUntil(Move(-1f), () => P.Feet.X < 5200f, 1f);
+        await Seconds(0.3f);
+        await HoldUntil(Move(1f), () => P.Feet.X > 5470f && P.IsOnFloor() && P.Feet.Y > 1500f, 3f);
+
+        // 8. TNT pair: whack, run back, KABOOM x2, then EXIT.
+        await HoldUntil(Move(1f), () => P.Feet.X > 5870f, 2f);
+        await Tap(Attack);
+        await HoldUntil(Move(-1f), () => P.Feet.X < 5600f, 1.5f);
+        await Until(() => _w.Nodes.Tnts.Skip(1).All(t => t.Model.State == TntState.Exploded), 2f);
+        await Seconds(0.6f);
+        await HoldUntil(Move(1f), () => _w.IsComplete, 5f);
+        await Seconds(3.5f);
+        GetTree().Quit();
+    }
+}

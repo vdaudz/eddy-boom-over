@@ -1,0 +1,31 @@
+# Specs — Spec-Driven Development (SDD)
+
+Chaque feature du jeu naît d'une **spec** avant d'avoir du code. Le cycle :
+
+```
+ spec.md  ──►  tasks.md  ──►  test rouge  ──►  code vert  ──►  refactor  ──►  PR
+ (quoi/pourquoi) (découpage)   (xUnit, ID AC)   (Core puis Godot)            (main protégée)
+```
+
+## Règles
+
+1. **Une feature = un dossier** `specs/NNN-nom-court/` avec `spec.md` et `tasks.md` (gabarits dans `_templates/`).
+2. **Chaque critère d'acceptation a un ID** (`PM-03`, `CB-07`…). Le test qui le couvre porte cet ID dans son nom :
+   `public void PM03_Jump_from_floor_sets_upward_velocity()`.
+3. **Logique = `src/EddyBoomOver.Core`** (C# pur, sans Godot, testé par xUnit).
+   **Présentation = `game/`** (nœuds Godot, dessin, physique). Le code Godot reste mince : il lit l'input, appelle le Core, affiche.
+4. Un AC non testable en unitaire (rendu, ressenti manette) est marqué `manuel` ou `selftest` (scénario in-engine, voir `game/scripts/Dev/SelfTest.cs`).
+5. Une spec modifiée = tests mis à jour **dans la même PR**.
+
+## Index des features
+
+| #   | Feature                                   | Préfixe AC | Statut |
+|-----|-------------------------------------------|------------|--------|
+| 001 | [Déplacement du joueur](001-player-movement/spec.md)       | PM | ✅ démo |
+| 002 | [Combat, bombes & ennemis](002-combat-bombs/spec.md)        | CB | ✅ démo |
+| 003 | [Mort & respawn instantané](003-death-respawn/spec.md)      | DR | ✅ démo |
+| 004 | [Collectibles & HUD](004-collectibles-hud/spec.md)          | CH | ✅ démo |
+| 005 | [Vertical slice : Marais de la Litière](005-swamp-vertical-slice/spec.md) | VS | ✅ démo |
+| 006 | [Input manettes & plateformes cibles](006-input-platforms/spec.md) | IP | ✅ démo |
+
+Prochaines specs suggérées : 007 carte du monde, 008 audio/SFX, 009 boss Gueule-Plante, 010 sprites définitifs.
