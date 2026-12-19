@@ -58,4 +58,12 @@ public static class Palette
     public static readonly Color Explosion = new("ffb22e");
     public static readonly Color ExplosionCore = new("fff2a8");
     public static readonly Color Smoke = new("6b6b6b");
+    public static readonly Color SmokeDark = new("3d3a38");
+    public static readonly Color Fire = new("ff6a1a");
+    public static readonly Color FireDeep = new("d6331c");
+    public static readonly Color Dust = new("d9cdb0");
+    public static readonly Color CatBelly = new("a48be0");
+    public static readonly Color Pink = new("f08fb4");
+    public static readonly Color Water = new("9be3ff");
+    public static readonly Color Sucker = new("e6b8f2");
 }

@@ -1,5 +1,7 @@
+using EddyBoomOver.Core.Fx;
 using EddyBoomOver.Core.Player;
 using EddyBoomOver.Core.Progress;
+using EddyBoomOver.Game.Fx;
 using EddyBoomOver.Game.Render;
 using Godot;
 
@@ -16,7 +18,12 @@ public partial class PlayerVisual : Node2D
     private float _time;
     private float _runPhase;
     private float _flip;          // double-jump spin, 1 -> 0
-    private float _land;          // landing squash, 1 -> 0
+    private readonly Spring _squash = new(420f, 20f); // > 0 stretch, < 0 squash
+    private float _lean;          // smoothed forward lean (rad, local space)
+    private float _blinkIn = 2f;  // seconds before the next blink
+    private int _blinkCount;
+    private int _step;
+    private float? _groundBelow;
     private float _respawnPop;    // 1 -> 0
     private float _defuseT = -1f;
     private DeathCause? _death;
@@ -31,10 +38,37 @@ public partial class PlayerVisual : Node2D
 
     public bool Invulnerable { get; set; }
 
-    public void OnSwing() { }
-    public void OnJump(JumpKind kind) { if (kind == JumpKind.Air) _flip = 1f; }
-    public void OnLand() => _land = 1f;
-    public void OnDefuse() => _defuseT = 0f;
+    private static FxSystem? Fx => FxSystem.Current;
+
+    public void OnSwing() => _squash.Kick(1.6f);
+
+    public void OnJump(JumpKind kind)
+    {
+        _squash.Kick(4.5f);
+        if (kind == JumpKind.Air)
+        {
+            _flip = 1f;
+            Fx?.AirRing(_p.GlobalPosition + new Vector2(0f, -6f));
+        }
+        else
+        {
+            Fx?.Dust(_p.GlobalPosition, 6, 0f, 0.9f);
+        }
+    }
+
+    /// <summary>Landing squash + dust, scaled by the fall speed (px/s).</summary>
+    public void OnLand(float fallSpeed)
+    {
+        float strength = Mathf.Clamp(fallSpeed / 1100f, 0.25f, 1f);
+        _squash.Kick(-7.5f * strength);
+        Fx?.LandPuff(_p.GlobalPosition, strength);
+    }
+
+    public void OnDefuse()
+    {
+        _defuseT = 0f;
+        _squash.Kick(-2f);
+    }
 
     public void OnDeath(DeathCause cause)
     {
@@ -48,6 +82,9 @@ public partial class PlayerVisual : Node2D
         _respawnPop = 1f;
         _flip = 0f;
         _defuseT = -1f;
+        _squash.Reset();
+        _lean = 0f;
+        Fx?.Sparkle(_p.GlobalPosition + new Vector2(0f, -50f), Palette.White, 8);
     }
 
     public void Tick(float dt)
@@ -57,7 +94,25 @@ public partial class PlayerVisual : Node2D
         if (_p.Motor.IsClimbing) _runPhase += MathF.Abs(_p.Velocity.Y) * dt * 0.045f;
         else _runPhase += speed * dt * 0.032f;
         _flip = MathF.Max(0f, _flip - dt * 3.2f);
-        _land = MathF.Max(0f, _land - dt * 7f);
+        _squash.Update(dt);
+
+        bool onFloor = _p.IsOnFloor();
+        bool alive = _death is null;
+        float leanTarget = alive && !_p.Motor.IsClimbing ? Mathf.Clamp(_p.Velocity.X * _p.Facing / 420f, -1f, 1f) * (onFloor ? 0.1f : 0.06f) : 0f;
+        _lean = Mathf.Lerp(_lean, leanTarget, 1f - MathF.Exp(-dt * 12f));
+
+        _blinkIn -= dt;
+        if (_blinkIn < -0.11f) _blinkIn = 1.6f + 3.2f * Toon.Hash(++_blinkCount, 7);
+
+        // Footstep dust: one small puff each time a foot plants.
+        int step = (int)MathF.Floor(_runPhase / MathF.PI);
+        if (step != _step)
+        {
+            _step = step;
+            if (alive && onFloor && speed > 200f) Fx?.Dust(_p.GlobalPosition + new Vector2(-_p.Facing * 10f, 0f), 2, -_p.Facing, 0.75f);
+        }
+
+        _groundBelow = alive ? Toon.GroundDistance(_p, _p.GlobalPosition + new Vector2(0f, -30f)) - 30f : null;
         _respawnPop = MathF.Max(0f, _respawnPop - dt * 4f);
         if (_defuseT >= 0f)
         {
@@ -90,16 +145,28 @@ public partial class PlayerVisual : Node2D
             sx = 1f - 0.06f * k;
         }
 
-        sx *= 1f + 0.22f * _land;
-        sy *= 1f - 0.2f * _land;
-        if (onFloor && MathF.Abs(v.X) < 20f) sy *= 1f + 0.015f * MathF.Sin(_time * 4f);
+        float q = Mathf.Clamp(_squash.Value, -0.32f, 0.3f);
+        sy *= 1f + q;
+        sx *= 1f - q * 0.8f;
+        bool running = onFloor && MathF.Abs(v.X) > 30f;
+        if (onFloor && !running) sy *= 1f + 0.018f * MathF.Sin(_time * 4f);
+        float bob = running ? -MathF.Abs(MathF.Sin(_runPhase)) * 3.5f : Cheering ? -MathF.Abs(MathF.Sin(_time * 7f)) * 14f : 0f;
         float pop = 1f + 0.4f * _respawnPop * MathF.Sin(_respawnPop * MathF.PI);
+        float lean = _lean + (_p.Swing.IsSwinging ? 0.13f * MathF.Sin(_p.Swing.Progress * MathF.PI) : 0f);
 
-        float spin = _flip > 0f ? -Mathf.Tau * (1f - _flip) * f : 0f;
+        // Contact shadow: shrinks and fades with the height above the ground.
+        if (_groundBelow is { } gd && gd < 380f)
+        {
+            float h = Mathf.Clamp(gd / 380f, 0f, 1f);
+            Toon.GroundShadow(this, new Vector2(0f, MathF.Max(0f, gd) + 2f), 40f * (1f - 0.55f * h), 0.4f * (1f - 0.75f * h));
+        }
+
+        // Applied in order: double-jump flip around the belly, run bob, lean around the feet, squash, mirror.
+        float spin = _flip > 0f ? Mathf.Tau * (1f - _flip) : 0f;
         var pivot = new Vector2(0f, -55f);
-        var xf = new Transform2D(0f, Vector2.Zero).Translated(-pivot).Rotated(spin).Translated(pivot);
-        xf = new Transform2D(0f, new Vector2(sx * f * pop, sy * pop), 0f, Vector2.Zero) * xf;
-        DrawSetTransformMatrix(new Transform2D(0f, Vector2.Zero) * xf);
+        var xf = Transform2D.Identity.Translated(-pivot).Rotated(spin).Translated(pivot + new Vector2(0f, bob))
+            .Rotated(_flip > 0f ? 0f : lean).Scaled(new Vector2(sx * f * pop, sy * pop));
+        DrawSetTransformMatrix(xf);
         DrawBody(onFloor);
         DrawSetTransformMatrix(Transform2D.Identity);
 
@@ -111,41 +178,81 @@ public partial class PlayerVisual : Node2D
 
     private Color C(Color c) => _tint(c);
 
+    /// <summary>Victory pose once the level is complete: bat raised, little hops.</summary>
+    private bool Cheering => _p.IsLocked && _death is null && _p.IsOnFloor();
+
     private void DrawBody(bool onFloor)
     {
         var v = _p.Velocity;
         bool climbing = _p.Motor.IsClimbing;
         bool running = onFloor && MathF.Abs(v.X) > 30f;
         bool defusing = _defuseT >= 0f;
+        bool swinging = _p.Swing.IsSwinging;
         float s = MathF.Sin(_runPhase);
+        float flail = MathF.Sin(_time * 18f);
 
-        // --- Backpack ---
-        Toon.Poly(this, [new(-24f, -70f), new(-10f, -72f), new(-10f, -44f), new(-26f, -46f)], C(Palette.Leather), 4f);
+        // --- Back arm (behind everything): counter-swings while running ---
+        var backShoulder = new Vector2(-7f, -61f);
+        if (!climbing)
+        {
+            Vector2 backHand;
+            if (!onFloor) backHand = backShoulder + (v.Y < 0f ? new Vector2(-16f, -8f) : new Vector2(-18f, -16f + 3f * flail));
+            else if (running) backHand = backShoulder + new Vector2(-s * 15f - 4f, 17f - MathF.Abs(s) * 4f);
+            else if (Cheering) backHand = backShoulder + new Vector2(-16f, -20f + 3f * MathF.Sin(_time * 11f));
+            else backHand = backShoulder + new Vector2(-7f, 19f + 0.8f * MathF.Sin(_time * 4f));
+            Toon.Stroke(this, backShoulder, backHand, 8f, C(Palette.Skin.Darkened(0.14f)), 3.5f);
+            Toon.Circle(this, backHand, 6f, C(Palette.Skin.Darkened(0.14f)), 3f);
+        }
 
-        // --- Legs ---
+        // --- Backpack (bounces slightly out of phase) ---
+        float pack = running ? 2f * MathF.Cos(_runPhase * 2f) : 0f;
+        Toon.Poly(this, [new(-25f, -70f + pack), new(-10f, -72f + pack), new(-10f, -44f + pack), new(-27f, -46f + pack)], C(Palette.Leather), 4f);
+        DrawLine(new Vector2(-23f, -58f + pack), new Vector2(-12f, -59f + pack), C(Palette.BatDark), 3f, true);
+
+        // --- Legs: two bones with a knee, back leg first ---
         for (int leg = -1; leg <= 1; leg += 2)
         {
             var hip = new Vector2(leg * 7f, -36f);
             Vector2 foot;
-            if (climbing) foot = hip + new Vector2(leg * 4f, 30f - 10f * MathF.Max(0f, s * leg));
-            else if (!onFloor) foot = hip + (v.Y < 0 ? new Vector2(leg * 10f + 6f, 26f - (leg > 0 ? 10f : 0f)) : new Vector2(leg * 14f, 32f));
-            else if (running) foot = hip + new Vector2(s * 18f * leg, 34f - MathF.Max(0f, s * leg) * 10f);
-            else foot = hip + new Vector2(leg * 3f, 34f);
-            Toon.Stroke(this, hip, foot, 10f, C(leg < 0 ? Palette.Pants.Darkened(0.15f) : Palette.Pants), 3.5f);
-            Toon.Ellipse(this, foot + new Vector2(5f, -3f), new Vector2(12f, 7.5f), C(Palette.Boots), 3.5f);
+            float tilt = 0f;
+            if (climbing) foot = hip + new Vector2(leg * 4f + 5f, 30f - 12f * MathF.Max(0f, s * leg));
+            else if (!onFloor)
+            {
+                if (v.Y < 0f) foot = hip + (leg > 0 ? new Vector2(14f, 16f) : new Vector2(-12f, 30f));
+                else foot = hip + new Vector2(leg * 15f + 2f * flail * leg, 31f);
+                tilt = leg > 0 ? -0.35f : 0.5f;
+            }
+            else if (running)
+            {
+                float ph = _runPhase + (leg > 0 ? 0f : MathF.PI);
+                float lift = MathF.Max(0f, MathF.Cos(ph));
+                foot = hip + new Vector2(MathF.Sin(ph) * 21f, 34f - lift * 14f);
+                tilt = lift * 0.5f - MathF.Max(0f, MathF.Sin(ph)) * 0.25f;
+            }
+            else foot = hip + new Vector2(leg * 4f, 34f);
+
+            var col = C(leg < 0 ? Palette.Pants.Darkened(0.2f) : Palette.Pants);
+            Toon.Polyline(this, [hip, Knee(hip, foot), foot], 10f, col, 3.5f);
+            var boot = C(leg < 0 ? Palette.Boots.Darkened(0.15f) : Palette.Boots);
+            Toon.Ellipse(this, foot + new Vector2(5f, -3f).Rotated(tilt), new Vector2(12.5f, 7.5f), boot, 3.5f, tilt);
+            Toon.Polyline(this, [foot + new Vector2(-4f, -8f).Rotated(tilt), foot + new Vector2(6f, -9f).Rotated(tilt)], 3f, C(Palette.Horn), 2.5f);
         }
 
-        // --- Tunic with jagged hem ---
-        Toon.Poly(this,
+        // --- Tunic with jagged hem, shaded on the back side ---
+        Vector2[] tunic =
         [
             new(-15f, -68f), new(15f, -68f), new(19f, -36f), new(13f, -29f), new(7f, -35f),
             new(1f, -28f), new(-5f, -35f), new(-11f, -29f), new(-19f, -36f),
-        ], C(Palette.Tunic), 4.5f);
+        ];
+        DrawColoredPolygon(tunic, C(Palette.Tunic));
+        DrawColoredPolygon([new(-15f, -68f), new(-5f, -68f), new(-7f, -42f), new(-5f, -35f), new(-11f, -29f), new(-19f, -36f)], C(Palette.TunicDark));
+        DrawColoredPolygon([new(9f, -66f), new(14f, -66f), new(16.5f, -44f), new(12f, -44f)], C(Palette.Tunic.Lightened(0.18f)));
+        Toon.Closed(this, tunic, Palette.Ink, 4.5f);
         DrawLine(new Vector2(-12f, -66f), new Vector2(12f, -47f), C(Palette.Leather), 5f, true);
         Toon.Rect(this, new Rect2(-17f, -49f, 34f, 7f), C(Palette.Leather), 3f);
         Toon.Rect(this, new Rect2(-3f, -50f, 8f, 9f), C(Palette.Gold), 2.5f);
 
-        // --- Arm + bat (or pliers / climbing hands) ---
+        // --- Front arm + bat (or pliers / climbing hands) ---
         var shoulder = new Vector2(4f, -62f);
         if (climbing)
         {
@@ -161,6 +268,7 @@ public partial class PlayerVisual : Node2D
             Toon.Stroke(this, shoulder, hand, 8f, C(Palette.Skin), 3.5f);
             Toon.Poly(this, [hand + new Vector2(0, -3), hand + new Vector2(26f, -8f - 6f * snip), hand + new Vector2(26f, -2f)], Palette.Metal, 3f);
             Toon.Poly(this, [hand + new Vector2(0, 3), hand + new Vector2(26f, 8f + 6f * snip), hand + new Vector2(26f, 2f)], Palette.Metal, 3f);
+            Toon.Glint(this, hand + new Vector2(8f, -4f), hand + new Vector2(20f, -6f - 4f * snip), 1.8f);
             Toon.Stroke(this, hand, hand + new Vector2(-12f, 12f), 6f, Palette.TntRed, 3f);
         }
         else
@@ -168,43 +276,103 @@ public partial class PlayerVisual : Node2D
             float angle = BatAngle(onFloor, running, s);
             var dir = Vector2.FromAngle(angle);
             var hand = shoulder + dir * 22f;
-            if (_p.Swing.IsHitboxActive)
-            {
-                float a0 = angle - 1.6f;
-                DrawArc(shoulder, 72f, a0, angle, 16, Palette.White with { A = 0.75f }, 22f, true);
-                DrawArc(shoulder, 72f, a0, angle, 16, Palette.Ink with { A = 0.25f }, 3f, true);
-            }
-
+            if (swinging) DrawSwingSmear(shoulder, angle);
             Toon.Stroke(this, shoulder, hand, 8f, C(Palette.Skin), 3.5f);
             DrawBat(hand, angle);
             Toon.Circle(this, hand, 6.5f, C(Palette.Skin), 3f);
         }
 
-        // --- Head ---
-        Toon.Circle(this, new Vector2(3f, -86f), 23f, C(Palette.Skin), 4.5f);
-        Toon.Circle(this, new Vector2(26f, -78f), 4.5f, C(Palette.Skin), 3f);
+        // --- Head (follows the motion a little: secondary action) ---
+        var ho = new Vector2(running ? 1.5f * MathF.Cos(_runPhase * 2f) : 0f, !onFloor && !climbing ? Mathf.Clamp(v.Y / 500f, -2f, 3f) : 0f);
+        Toon.ShadedEllipse(this, ho + new Vector2(3f, -86f), new Vector2(23f, 23f), C(Palette.Skin), 4.5f, 0f, 1f, 0.16f);
+        Toon.Circle(this, ho + new Vector2(26f, -78f), 4.5f, C(Palette.Skin.Darkened(0.06f)), 3f);
 
         Vector2 look = new(1f, 0f);
         if (!onFloor && v.Y > 300f) look = new Vector2(0.5f, 0.9f);
         else if (climbing) look = new Vector2(0.2f, -0.9f);
-        Toon.Eye(this, new Vector2(8f, -84f), 10f, look);
-        Toon.Eye(this, new Vector2(21f, -83f), 9f, look);
-        DrawMouth(onFloor, running, defusing);
+        else if (swinging) look = new Vector2(1f, 0.25f);
+        var e1 = ho + new Vector2(8f, -84f);
+        var e2 = ho + new Vector2(21f, -83f);
+        bool blink = _blinkIn < 0f && !swinging;
+        if (blink)
+        {
+            DrawArc(e1 + new Vector2(0f, -3f), 8f, 0.35f, Mathf.Pi - 0.35f, 8, Palette.Ink, 3.5f, true);
+            DrawArc(e2 + new Vector2(0f, -3f), 7f, 0.35f, Mathf.Pi - 0.35f, 8, Palette.Ink, 3.5f, true);
+        }
+        else
+        {
+            Toon.Eye(this, e1, 10f, look);
+            Toon.Eye(this, e2, 9f, look);
+        }
+
+        // Eyebrows carry the mood: furious on a swing, worried when falling.
+        float mood = swinging ? 1f : (!onFloor && v.Y > 300f ? -1f : defusing ? -0.5f : 0.25f);
+        DrawLine(e1 + new Vector2(-9f, -12f - 3.5f * mood), e1 + new Vector2(6f, -12f + 3f * mood), C(Palette.BatDark), 4.5f, true);
+        DrawLine(e2 + new Vector2(-5f, -11f + 2f * mood), e2 + new Vector2(8f, -12f - 2.5f * mood), C(Palette.BatDark), 4.5f, true);
+        DrawMouth(onFloor, running, defusing, ho);
 
         // --- Helmet & horns ---
-        DrawHorn(new Vector2(-18f, -104f), -1f);
-        DrawHorn(new Vector2(24f, -104f), 1f);
-        var dome = new List<Vector2>();
+        DrawHorn(ho + new Vector2(-18f, -104f), -1f);
+        DrawHorn(ho + new Vector2(24f, -104f), 1f);
+        var dome = new Vector2[15];
         for (int i = 0; i <= 14; i++)
         {
             float a = Mathf.Pi + Mathf.Pi * i / 14f;
-            dome.Add(new Vector2(3f, -98f) + new Vector2(Mathf.Cos(a) * 25f, Mathf.Sin(a) * 20f));
+            dome[i] = ho + new Vector2(3f, -98f) + new Vector2(Mathf.Cos(a) * 25f, Mathf.Sin(a) * 20f);
         }
 
-        Toon.Poly(this, dome.ToArray(), C(Palette.Helmet), 4.5f);
-        DrawLine(new Vector2(3f, -117f), new Vector2(3f, -100f), C(Palette.HelmetDark), 3f, true);
-        Toon.Rect(this, new Rect2(-23f, -102f, 52f, 8f), C(Palette.HelmetDark), 3.5f);
-        for (int i = 0; i < 5; i++) DrawCircle(new Vector2(-16f + i * 10f, -98f), 1.8f, Palette.Ink);
+        DrawColoredPolygon(dome, C(Palette.Helmet));
+        DrawColoredPolygon([dome[0], dome[1], dome[2], dome[3], dome[4], dome[5], ho + new Vector2(-7f, -98f)], C(Palette.HelmetDark));
+        Toon.Closed(this, dome, Palette.Ink, 4.5f);
+        DrawLine(ho + new Vector2(3f, -117f), ho + new Vector2(3f, -100f), C(Palette.HelmetDark), 3f, true);
+        for (int i = 0; i < 3; i++)
+        {
+            DrawLine(ho + new Vector2(-12f + i * 11f, -103f), ho + new Vector2(-4f + i * 9f, -114f + MathF.Abs(i - 1) * 3f), C(Palette.HelmetDark), 2f, true);
+            DrawLine(ho + new Vector2(-4f + i * 11f, -103f), ho + new Vector2(-10f + i * 9f, -113f + MathF.Abs(i - 1) * 3f), C(Palette.HelmetDark), 2f, true);
+        }
+
+        Toon.Glint(this, ho + new Vector2(11f, -113f), ho + new Vector2(19f, -106f), 4f, _death is null ? 0.6f : 0.1f);
+        Toon.Rect(this, new Rect2(ho + new Vector2(-23f, -102f), new Vector2(52f, 8f)), C(Palette.HelmetDark), 3.5f);
+        for (int i = 0; i < 5; i++)
+        {
+            DrawCircle(ho + new Vector2(-16f + i * 10f, -98f), 2.4f, Palette.Ink);
+            DrawCircle(ho + new Vector2(-16.5f + i * 10f, -98.6f), 1.1f, C(Palette.Helmet));
+        }
+    }
+
+    /// <summary>Two-bone IK: knee position for a leg from <paramref name="hip"/> to <paramref name="foot"/>, bending forward.</summary>
+    private static Vector2 Knee(Vector2 hip, Vector2 foot)
+    {
+        const float bone = 18.5f;
+        var d = foot - hip;
+        float len = MathF.Min(d.Length(), bone * 2f - 0.01f);
+        float h = MathF.Sqrt(MathF.Max(0f, bone * bone - len * len * 0.25f));
+        var n = d.Normalized();
+        return hip + n * (len * 0.5f) + new Vector2(n.Y, -n.X) * h;
+    }
+
+    /// <summary>Motion smear behind the bat: a fan fading from the leading edge.</summary>
+    private void DrawSwingSmear(Vector2 shoulder, float angle)
+    {
+        float p = _p.Swing.Progress;
+        float alpha = Mathf.Clamp((p - 0.12f) / 0.1f, 0f, 1f) * (1f - Mathf.SmoothStep(0.55f, 0.95f, p));
+        if (alpha <= 0.01f) return;
+        const int seg = 10;
+        float span = MathF.Min(1.9f, angle + 2.9f);
+        var lead = Palette.White with { A = 0.85f * alpha };
+        for (int i = 0; i < seg; i++)
+        {
+            float k0 = i / (float)seg, k1 = (i + 1) / (float)seg;
+            float a0 = angle - span * (1f - k0), a1 = angle - span * (1f - k1);
+            var c0 = lead with { A = lead.A * k0 * k0 };
+            var c1 = lead with { A = lead.A * k1 * k1 };
+            var d0 = Vector2.FromAngle(a0);
+            var d1 = Vector2.FromAngle(a1);
+            DrawPolygon([shoulder + d0 * 46f, shoulder + d0 * 104f, shoulder + d1 * 104f, shoulder + d1 * 46f], [c0 with { A = 0f }, c0, c1, c1 with { A = 0f }]);
+        }
+
+        DrawArc(shoulder, 104f, angle - span * 0.55f, angle, 12, Palette.White with { A = alpha }, 5f, true);
+        DrawArc(shoulder, 78f, angle - span * 0.35f, angle, 10, Palette.Spark with { A = 0.7f * alpha }, 3f, true);
     }
 
     private float BatAngle(bool onFloor, bool running, float s)
@@ -218,6 +386,7 @@ public partial class PlayerVisual : Node2D
             return Mathf.Lerp(-2.9f, 1.0f, k);
         }
 
+        if (Cheering) return -1.35f + 0.22f * MathF.Sin(_time * 11f);
         if (!onFloor) return -2.45f + 0.1f * MathF.Sin(_time * 10f);
         if (running) return -2.05f + 0.15f * s;
         return -2.25f + 0.05f * MathF.Sin(_time * 3f);
@@ -242,6 +411,8 @@ public partial class PlayerVisual : Node2D
         Toon.Poly(this, [b + dir * 4f + n * 3f, b + dir * 15f, b + dir * 4f - n * 3f], Palette.Metal, 2.5f);
         Toon.Poly(this, batPoly, C(Palette.Bat), 4f);
         DrawLine(hand + dir * 20f + n * 2f, b + n * 4f, C(Palette.BatDark), 3f, true);
+        DrawLine(hand + dir * 14f - n * 2f, b - n * 5f, C(Palette.Bat.Lightened(0.22f)), 2f, true);
+        for (int i = 0; i < 3; i++) DrawLine(hand + dir * (2f + i * 4f) + n * 4f, hand + dir * (2f + i * 4f) - n * 4f, C(Palette.Leather.Darkened(0.2f)), 2f);
     }
 
     private void DrawHorn(Vector2 baseCenter, float side)
@@ -256,11 +427,13 @@ public partial class PlayerVisual : Node2D
             baseCenter + new Vector2(8f * side, 4f),
         };
         Toon.Poly(this, pts, C(Palette.Horn), 4f);
+        DrawLine(baseCenter + new Vector2(-3f * side, 2f), baseCenter + new Vector2(-1f * side, -9f), C(Palette.Horn.Darkened(0.22f)), 3f, true);
+        DrawLine(baseCenter + new Vector2(2f * side, 4f), baseCenter + new Vector2(4f * side, -6f), C(Palette.Horn.Darkened(0.22f)), 2f, true);
     }
 
-    private void DrawMouth(bool onFloor, bool running, bool defusing)
+    private void DrawMouth(bool onFloor, bool running, bool defusing, Vector2 ho)
     {
-        var m = new Vector2(15f, -70f);
+        var m = ho + new Vector2(15f, -70f);
         if (_p.Swing.IsSwinging)
         {
             Toon.Rect(this, new Rect2(m + new Vector2(-7f, -4f), new Vector2(15f, 8f)), Palette.White, 3f);
@@ -276,7 +449,7 @@ public partial class PlayerVisual : Node2D
             float r = _p.Velocity.Y > 400f ? 6.5f : 4.5f;
             Toon.Ellipse(this, m, new Vector2(r * 0.8f, r), Palette.Mouth, 3f);
         }
-        else if (running)
+        else if (running || Cheering)
         {
             Toon.Poly(this, [m + new Vector2(-7f, -3f), m + new Vector2(8f, -3f), m + new Vector2(2f, 6f)], Palette.Mouth, 3f);
             DrawLine(m + new Vector2(-6f, -2f), m + new Vector2(7f, -2f), Palette.White, 2.5f);

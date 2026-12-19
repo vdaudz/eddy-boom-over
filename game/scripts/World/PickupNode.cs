@@ -1,4 +1,5 @@
 using EddyBoomOver.Core.Level;
+using EddyBoomOver.Game.Fx;
 using EddyBoomOver.Game.Render;
 using Godot;
 
@@ -28,6 +29,8 @@ public partial class PickupNode : Node2D
     {
         IsCollected = true;
         _collectT = 0f;
+        var color = Kind switch { PickupKind.Tacocat => Palette.Taco, PickupKind.DefuseKit => Palette.TntRed, _ => Palette.Gold };
+        FxSystem.Current?.Sparkle(_home, color, Kind == PickupKind.GoldenKitten ? 5 : 10);
     }
 
     public override void _Process(double delta)
@@ -64,20 +67,19 @@ public partial class PickupNode : Node2D
 
     private void DrawKitten()
     {
-        DrawCircle(Vector2.Zero, 28f, Palette.Gold with { A = 0.25f });
+        Toon.Glow(this, Vector2.Zero, 44f, Palette.Gold with { A = 0.5f });
         Toon.Poly(this, [new(-15f, -6f), new(-12f, -24f), new(-2f, -12f)], Palette.Gold, 3.5f);
         Toon.Poly(this, [new(15f, -6f), new(12f, -24f), new(2f, -12f)], Palette.Gold, 3.5f);
-        Toon.Ellipse(this, Vector2.Zero, new Vector2(17f, 15f), Palette.Gold, 3.5f);
+        Toon.ShadedEllipse(this, Vector2.Zero, new Vector2(17f, 15f), Palette.Gold, 3.5f, shade: 0.14f);
         DrawCircle(new Vector2(-6f, -2f), 2.6f, Palette.Ink);
         DrawCircle(new Vector2(6f, -2f), 2.6f, Palette.Ink);
         DrawArc(new Vector2(-2f, 4f), 3f, 0f, Mathf.Pi, 6, Palette.Ink, 2f, true);
         DrawArc(new Vector2(2f, 4f), 3f, 0f, Mathf.Pi, 6, Palette.Ink, 2f, true);
-        DrawCircle(new Vector2(-6f, -9f), 3f, Palette.White with { A = 0.8f });
     }
 
     private void DrawTacocat()
     {
-        DrawCircle(Vector2.Zero, 36f, Palette.Taco with { A = 0.25f });
+        Toon.Glow(this, Vector2.Zero, 58f, Palette.Taco with { A = 0.55f });
         var shell = new List<Vector2>();
         for (int i = 0; i <= 14; i++)
         {
@@ -98,11 +100,13 @@ public partial class PickupNode : Node2D
 
     private void DrawPliers()
     {
-        DrawCircle(Vector2.Zero, 34f, Palette.TntRed with { A = 0.18f });
+        Toon.Glow(this, Vector2.Zero, 54f, Palette.White with { A = 0.5f });
         Toon.Polyline(this, [new(-4f, -4f), new(-14f, 14f), new(-12f, 28f)], 8f, Palette.TntRed, 3.5f);
         Toon.Polyline(this, [new(4f, -4f), new(14f, 14f), new(12f, 28f)], 8f, Palette.TntRed, 3.5f);
         Toon.Poly(this, [new(-4f, -2f), new(-7f, -26f), new(-1f, -30f), new(2f, -4f)], Palette.Metal, 3.5f);
         Toon.Poly(this, [new(4f, -2f), new(7f, -26f), new(1f, -30f), new(-2f, -4f)], Palette.Metal, 3.5f);
         Toon.Circle(this, new Vector2(0f, -4f), 5f, Palette.Metal, 3f);
+        Toon.Glint(this, new Vector2(-5f, -22f), new Vector2(-4f, -12f), 2f);
+        Toon.Glint(this, new Vector2(-11f, 10f), new Vector2(-12f, 20f), 2.5f, 0.4f);
     }
 }

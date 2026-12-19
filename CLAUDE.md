@@ -20,6 +20,8 @@ godot --headless --path game --import                # 1re fois : import des res
 godot --headless --path game -- --selftest           # scénarios in-engine (exit code 0/1)
 godot --path game                                    # jouer
 godot --path game -- --screenshots=$PWD/artifacts/screenshots   # captures pour les PR
+godot --path game -- --fxshots=$PWD/artifacts/fx                # gros plans persos/effets (spec 007)
+godot --path game -- --fx=low                                    # effets allégés (défaut sur ARM / Raspberry Pi)
 ```
 
 ## Architecture

@@ -120,8 +120,94 @@ public static class Toon
         HorizontalAlignment align = HorizontalAlignment.Center, float width = 800f)
     {
         var origin = align == HorizontalAlignment.Center ? pos - new Vector2(width / 2f, 0f) : pos;
-        if (outline > 0) c.DrawStringOutline(Font, origin, text, align, width, size, outline, Palette.Ink);
+        if (outline > 0) c.DrawStringOutline(Font, origin, text, align, width, size, outline, Palette.Ink with { A = fill.A });
         c.DrawString(Font, origin, text, align, width, size, fill);
+    }
+
+    private static Texture2D? _softDisc;
+
+    /// <summary>Procedural radial falloff (white center → transparent edge) used for glows and soft shadows.</summary>
+    public static Texture2D SoftDisc => _softDisc ??= new GradientTexture2D
+    {
+        Width = 64,
+        Height = 64,
+        Fill = GradientTexture2D.FillEnum.Radial,
+        FillFrom = new Vector2(0.5f, 0.5f),
+        FillTo = new Vector2(1f, 0.5f),
+        Gradient = new Gradient
+        {
+            Offsets = [0f, 0.35f, 1f],
+            Colors = [Colors.White, new Color(1f, 1f, 1f, 0.55f), new Color(1f, 1f, 1f, 0f)],
+        },
+    };
+
+    /// <summary>Soft radial glow. Meant for additive layers, but reads fine in normal blending too.</summary>
+    public static void Glow(CanvasItem c, Vector2 center, float radius, Color color) =>
+        c.DrawTextureRect(SoftDisc, new Rect2(center - new Vector2(radius, radius), new Vector2(radius * 2f, radius * 2f)), false, color);
+
+    /// <summary>Soft contact shadow on the ground, centered on <paramref name="center"/>.</summary>
+    public static void GroundShadow(CanvasItem c, Vector2 center, float halfWidth, float alpha = 0.38f)
+    {
+        var half = new Vector2(halfWidth, halfWidth * 0.24f);
+        c.DrawTextureRect(SoftDisc, new Rect2(center - half, half * 2f), false, new Color(0f, 0f, 0f, alpha));
+    }
+
+    /// <summary>
+    /// Ellipse with volume: flat fill + shadow crescent on the side away from the light + soft highlight,
+    /// then the ink outline. <paramref name="lightX"/> is the horizontal light direction (-1 left, +1 right); light comes from above.
+    /// </summary>
+    public static void ShadedEllipse(CanvasItem c, Vector2 center, Vector2 radii, Color fill, float outline = Outline,
+        float rotation = 0f, float lightX = -1f, float shade = 0.2f)
+    {
+        var pts = EllipsePoints(center, radii, 28, rotation);
+        c.DrawColoredPolygon(pts, fill);
+
+        // Crescent: arc centered opposite to the light, thickness tapering to 0 at both ends.
+        const int n = 14;
+        float mid = MathF.Atan2(1f, -lightX);
+        var crescent = new Vector2[n * 2];
+        for (int i = 0; i < n; i++)
+        {
+            float k = i / (float)(n - 1);
+            float a = mid - 1.75f + 3.5f * k;
+            var dir = new Vector2(Mathf.Cos(a) * radii.X, Mathf.Sin(a) * radii.Y);
+            float thick = 0.02f + MathF.Sin(k * MathF.PI) * 0.4f;
+            crescent[i] = center + dir.Rotated(rotation);
+            crescent[n * 2 - 1 - i] = center + (dir * (1f - thick)).Rotated(rotation);
+        }
+
+        for (int i = 0; i < n - 1; i++)
+        {
+            int j = n * 2 - 1 - i;
+            c.DrawColoredPolygon([crescent[i], crescent[i + 1], crescent[j - 1], crescent[j]], fill.Darkened(shade));
+        }
+
+        var hl = center + new Vector2(lightX * radii.X * 0.4f, -radii.Y * 0.45f).Rotated(rotation);
+        c.DrawColoredPolygon(EllipsePoints(hl, new Vector2(radii.X * 0.3f, radii.Y * 0.17f), 12, rotation + lightX * 0.55f), new Color(1f, 1f, 1f, 0.3f));
+        if (outline > 0f) Closed(c, pts, Palette.Ink, outline);
+    }
+
+    /// <summary>Small glossy glint (highlight streak) for metal, helmets, eyes.</summary>
+    public static void Glint(CanvasItem c, Vector2 a, Vector2 b, float width, float alpha = 0.55f)
+    {
+        var col = new Color(1f, 1f, 1f, alpha);
+        c.DrawLine(a, b, col, width, true);
+        c.DrawCircle(a, width * 0.5f, col);
+        c.DrawCircle(b, width * 0.5f, col);
+    }
+
+    /// <summary>Elastic pop-in scale: 0 → overshoot → 1 (comic words, bursts).</summary>
+    public static float Pop(float t, float speed = 18f) =>
+        (1f - MathF.Exp(-t * speed)) * (1f + 0.28f * MathF.Exp(-t * 7f) * MathF.Sin(t * 26f));
+
+    /// <summary>Distance from <paramref name="from"/> down to the ground (world + one-way), or null if none within range.</summary>
+    public static float? GroundDistance(CollisionObject2D self, Vector2 from, float maxDistance = 420f)
+    {
+        var space = self.GetWorld2D().DirectSpaceState;
+        var query = PhysicsRayQueryParameters2D.Create(from, from + new Vector2(0f, maxDistance), 0b101);
+        query.Exclude = [self.GetRid()];
+        var hit = space.IntersectRay(query);
+        return hit.Count == 0 ? null : hit["position"].AsVector2().Y - from.Y;
     }
 
     /// <summary>Deterministic hash noise in [0,1).</summary>

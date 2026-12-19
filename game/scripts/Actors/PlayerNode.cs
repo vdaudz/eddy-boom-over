@@ -101,7 +101,7 @@ public partial class PlayerNode : CharacterBody2D
         Velocity = v.ToGodot();
         MoveAndSlide();
         Motor.SyncAfterMove(Velocity.ToNumerics());
-        if (!wasOnFloor && IsOnFloor() && fallSpeed > 500f) Visual.OnLand();
+        if (!wasOnFloor && IsOnFloor() && fallSpeed > 220f) Visual.OnLand(fallSpeed);
 
         OnOneWay = false;
         for (int i = 0; i < GetSlideCollisionCount(); i++)
