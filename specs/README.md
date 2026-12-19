@@ -27,5 +27,6 @@ Chaque feature du jeu naît d'une **spec** avant d'avoir du code. Le cycle :
 | 004 | [Collectibles & HUD](004-collectibles-hud/spec.md)          | CH | ✅ démo |
 | 005 | [Vertical slice : Marais de la Litière](005-swamp-vertical-slice/spec.md) | VS | ✅ démo |
 | 006 | [Input manettes & plateformes cibles](006-input-platforms/spec.md) | IP | ✅ démo |
+| 007 | [Polish visuel : personnages & effets](007-visual-polish/spec.md) | VP | ✅ démo |
 
-Prochaines specs suggérées : 007 carte du monde, 008 audio/SFX, 009 boss Gueule-Plante, 010 sprites définitifs.
+Prochaines specs suggérées : 008 décor & ambiance du marais, 009 audio/SFX, 010 carte du monde, 011 boss Gueule-Plante.
