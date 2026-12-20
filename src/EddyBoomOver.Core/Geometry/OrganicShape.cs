@@ -10,38 +10,52 @@ public static class OrganicShape
 {
     public static Vector2[] SampleQuadratic(Vector2 a, Vector2 ctrl, Vector2 b, int segments)
     {
-        int n = Math.Max(1, segments);
-        var pts = new Vector2[n + 1];
-        for (int i = 0; i <= n; i++)
+        var pts = new Vector2[Math.Max(1, segments) + 1];
+        SampleQuadratic(a, ctrl, b, pts);
+        return pts;
+    }
+
+    /// <summary>Allocation-free variant (PF-06): fills <paramref name="dst"/> with <c>dst.Length - 1</c> segments.</summary>
+    public static void SampleQuadratic(Vector2 a, Vector2 ctrl, Vector2 b, Span<Vector2> dst)
+    {
+        if (dst.Length == 0) return;
+        int n = Math.Max(1, dst.Length - 1);
+        for (int i = 0; i < dst.Length; i++)
         {
             float t = i / (float)n;
             float u = 1f - t;
-            pts[i] = u * u * a + 2f * u * t * ctrl + t * t * b;
+            dst[i] = u * u * a + 2f * u * t * ctrl + t * t * b;
         }
 
-        pts[0] = a;
-        pts[^1] = b;
-        return pts;
+        dst[0] = a;
+        dst[^1] = b;
     }
 
     public static Vector2[] SampleCubic(Vector2 p0, Vector2 p1, Vector2 p2, Vector2 p3, int segments)
     {
-        int n = Math.Max(1, segments);
-        var pts = new Vector2[n + 1];
-        for (int i = 0; i <= n; i++)
+        var pts = new Vector2[Math.Max(1, segments) + 1];
+        SampleCubic(p0, p1, p2, p3, pts);
+        return pts;
+    }
+
+    /// <summary>Allocation-free variant (PF-06): fills <paramref name="dst"/> with <c>dst.Length - 1</c> segments.</summary>
+    public static void SampleCubic(Vector2 p0, Vector2 p1, Vector2 p2, Vector2 p3, Span<Vector2> dst)
+    {
+        if (dst.Length == 0) return;
+        int n = Math.Max(1, dst.Length - 1);
+        for (int i = 0; i < dst.Length; i++)
         {
             float t = i / (float)n;
             float u = 1f - t;
-            pts[i] =
+            dst[i] =
                 u * u * u * p0 +
                 3f * u * u * t * p1 +
                 3f * u * t * t * p2 +
                 t * t * t * p3;
         }
 
-        pts[0] = p0;
-        pts[^1] = p3;
-        return pts;
+        dst[0] = p0;
+        dst[^1] = p3;
     }
 
     /// <summary>
@@ -51,10 +65,19 @@ public static class OrganicShape
     /// </summary>
     public static Vector2[] TaperedRibbon(ReadOnlySpan<Vector2> spine, float startWidth, float endWidth)
     {
-        int n = spine.Length;
-        if (n < 2) return [];
+        if (spine.Length < 2) return [];
+        var poly = new Vector2[spine.Length * 2];
+        TaperedRibbon(spine, startWidth, endWidth, poly);
+        return poly;
+    }
 
-        var poly = new Vector2[n * 2];
+    /// <summary>Allocation-free variant (PF-06): <paramref name="poly"/> must hold <c>2 × spine.Length</c> points.</summary>
+    public static void TaperedRibbon(ReadOnlySpan<Vector2> spine, float startWidth, float endWidth, Span<Vector2> poly)
+    {
+        int n = spine.Length;
+        if (n < 2) return;
+        if (poly.Length < n * 2) throw new ArgumentException("poly must hold 2 x spine.Length points", nameof(poly));
+
         var lastNormal = new Vector2(1f, 0f);
 
         for (int i = 0; i < n; i++)
@@ -86,8 +109,6 @@ public static class OrganicShape
             poly[i] = spine[i] - normal * hw;
             poly[n * 2 - 1 - i] = spine[i] + normal * hw;
         }
-
-        return poly;
     }
 
     /// <summary>
@@ -96,8 +117,15 @@ public static class OrganicShape
     /// </summary>
     public static Vector2[] FurBlob(Vector2 center, float rx, float ry, int segments, float tuftAmp, int tuftCount, int seed)
     {
-        int n = Math.Max(8, segments);
-        var pts = new Vector2[n];
+        var pts = new Vector2[Math.Max(8, segments)];
+        FurBlob(center, rx, ry, tuftAmp, tuftCount, seed, pts);
+        return pts;
+    }
+
+    /// <summary>Allocation-free variant (PF-06): <c>dst.Length</c> is the number of segments.</summary>
+    public static void FurBlob(Vector2 center, float rx, float ry, float tuftAmp, int tuftCount, int seed, Span<Vector2> pts)
+    {
+        int n = pts.Length;
         float amp = MathF.Max(0f, tuftAmp);
         float minR = MathF.Max(1f, MathF.Min(rx, ry));
         float phaseA = Hash(seed, 1) * MathF.Tau;
@@ -113,8 +141,6 @@ public static class OrganicShape
             float radialScale = 1f + (wave * amp) / minR;
             pts[i] = center + new Vector2(MathF.Cos(a) * rx * radialScale, MathF.Sin(a) * ry * radialScale);
         }
-
-        return pts;
     }
 
     private static Vector2 FindForward(ReadOnlySpan<Vector2> spine, int index)

@@ -35,4 +35,11 @@ public class ProjectContractTests
         var csproj = RepoFile("game", "EddyBoomOver.csproj");
         Assert.Contains("<TargetFramework>net10.0</TargetFramework>", csproj);
     }
+
+    [Fact]
+    public void PF01_Physics_interpolation_is_enabled()
+    {
+        var project = RepoFile("game", "project.godot");
+        Assert.Contains("common/physics_interpolation=true", project);
+    }
 }
