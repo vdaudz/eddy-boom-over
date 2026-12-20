@@ -10,4 +10,7 @@
 - [x] `dotnet test`, `dotnet build`, `--selftest` (High & Low), `--perfbench` avant / après
 - [x] Captures avant / après (PF-08)
 - [x] PF-09 : HUD statique redessiné seulement sur changement
+- [x] Retour n° 2 : PF-10 (animation à chaque image + ombre lissée), PF-11 (physique 120 Hz PC / 60 Hz Pi), PF-12 (`jitter_fix=0`)
+- [x] Selftest 23/23 en High (120 Hz) et Low (60 Hz), `--perfbench` 60 / 120 Hz
+- [ ] Ressenti du saut validé sur PC par le mainteneur
 - [ ] Mesure réelle sur Raspberry Pi (à faire par le mainteneur)
