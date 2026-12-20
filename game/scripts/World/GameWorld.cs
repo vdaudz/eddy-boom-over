@@ -1,6 +1,7 @@
 using EddyBoomOver.Core.Camera;
 using EddyBoomOver.Core.Combat;
 using EddyBoomOver.Core.Enemies;
+using EddyBoomOver.Core.Fx;
 using EddyBoomOver.Core.Geometry;
 using Aabb = EddyBoomOver.Core.Geometry.Aabb;
 using EddyBoomOver.Core.Input;
@@ -24,9 +25,10 @@ public partial class GameWorld : Node2D
 {
     private LevelNodes _n = null!;
     private Camera2D _camera = null!;
-    private Node2D _fxLayer = null!;
+    private FxSystem _fx = null!;
+    private readonly ScreenShake _shake = new(maxOffset: 30f, maxRoll: 0.022f);
+    private readonly HitStop _hitStop = new();
     private readonly HoldCombo _quitCombo = new(1.0f);
-    private float _shake;
     private int _gagSeed;
     private readonly RandomNumberGenerator _rng = new();
 
@@ -56,8 +58,8 @@ public partial class GameWorld : Node2D
         Player = new PlayerNode { Position = Layout.PlayerSpawn.ToGodot() };
         AddChild(Player);
 
-        _fxLayer = new Node2D { Name = "Fx", ZIndex = 8 };
-        AddChild(_fxLayer);
+        _fx = new FxSystem();
+        AddChild(_fx);
 
         Lives = new LifeSystem(Layout.PlayerSpawn);
         Tally = new Tally(
@@ -66,13 +68,14 @@ public partial class GameWorld : Node2D
             Layout.BombCats.Count);
         Progress = new LevelProgress(Layout.PlayerSpawn.X, Layout.Exit.X);
 
-        _camera = new Camera2D { Zoom = new Vector2(CameraFollow.Zoom, CameraFollow.Zoom), Name = "Camera" };
+        _camera = new Camera2D { Zoom = new Vector2(CameraFollow.Zoom, CameraFollow.Zoom), Name = "Camera", IgnoreRotation = false };
         AddChild(_camera);
         _camera.MakeCurrent();
         CameraLogic = new CameraFollow(Layout.Bounds, GetViewport().GetVisibleRect().Size.ToNumerics());
         CameraLogic.Snap(Player.Center, 1);
         _camera.Position = CameraLogic.Position.ToGodot();
 
+        AddChild(new SwampAtmosphereLayer());
         AddChild(new Hud(this));
         AddChild(new GameFlow(this));
         DevDirector.AttachIfRequested(this);
@@ -81,6 +84,15 @@ public partial class GameWorld : Node2D
     public override void _PhysicsProcess(double delta)
     {
         float dt = (float)delta;
+
+        // Hit-stop (VP-03): freeze the simulation for a few frames on impact; particles and shake keep running.
+        if (_hitStop.Consume(dt))
+        {
+            ApplyShake(dt);
+            return;
+        }
+
+        _fx.BeginFrame();
         ElapsedTime += dt;
 
         switch (Lives.Update(dt))
@@ -140,8 +152,9 @@ public partial class GameWorld : Node2D
             if (cat.Model.IsDangerousOnContact && box.Overlaps(cat.Model.Bounds) && swing.RegisterHit(cat.Id))
             {
                 cat.Bat(Player.Facing);
-                Comic(cat.GlobalPosition + new Vector2(0f, -90f), "WHACK !", Palette.White, 52);
-                Shake(6f);
+                Comic(cat.GlobalPosition + new Vector2(0f, -90f), "WHACK !", Palette.Explosion, 52);
+                _fx.Impact(cat.GlobalPosition + new Vector2(-Player.Facing * 18f, -34f), new Vector2(Player.Facing, -0.5f), Palette.SparkHot, 1.1f);
+                Shake(0.45f, 0.07f);
             }
         }
 
@@ -151,6 +164,9 @@ public partial class GameWorld : Node2D
             {
                 tnt.Model.Hit();
                 Comic(tnt.GlobalPosition + new Vector2(0f, -110f), "TIC… TAC…", Palette.TntRed, 40);
+                _fx.Impact(tnt.GlobalPosition + new Vector2(-Player.Facing * 26f, -40f), new Vector2(-Player.Facing, -0.6f), Palette.Crate, 0.8f);
+                _fx.Dust(tnt.GlobalPosition, 5);
+                Shake(0.3f, 0.05f);
             }
         }
 
@@ -161,7 +177,8 @@ public partial class GameWorld : Node2D
             {
                 m.Stun();
                 Comic(ch.GlobalPosition + new Vector2(0f, -150f), "BONK !", Palette.White, 48);
-                Shake(4f);
+                _fx.Impact(ch.GlobalPosition + new Vector2(m.Facing * 30f, -84f), new Vector2(Player.Facing, -0.7f), Palette.Plant, 1f);
+                Shake(0.4f, 0.06f);
             }
         }
     }
@@ -176,6 +193,8 @@ public partial class GameWorld : Node2D
                 Player.StartDefuse();
                 var node = _n.Cats.First(c => c.Model == target);
                 Comic(node.GlobalPosition + new Vector2(0f, -110f), "SNIP ! DEFUSE !", Palette.Lettuce, 46);
+                _fx.Sparkle(node.GlobalPosition + new Vector2(0f, -70f), Palette.Lettuce, 8);
+                _fx.Hearts(node.GlobalPosition + new Vector2(0f, -80f), 3);
                 break;
             case DefuseResult.NoKit:
                 Comic(Player.GlobalPosition + new Vector2(0f, -150f), "PAS DE PINCE !", Palette.TntRed, 38);
@@ -239,6 +258,8 @@ public partial class GameWorld : Node2D
                 Lives.ActivateCheckpoint(cp.Index, cp.Position.ToNumerics()))
             {
                 cp.Activate();
+                _fx.Confetti(cp.Position + new Vector2(0f, -120f), 26);
+                _fx.Sparkle(cp.Position + new Vector2(0f, -150f), Palette.Gold, 8);
                 Comic(cp.Position + new Vector2(0f, -190f), "CHECKPOINT !", Palette.Gold, 40);
             }
         }
@@ -251,6 +272,8 @@ public partial class GameWorld : Node2D
         CompletionTime = ElapsedTime;
         Player.IsLocked = true;
         Comic(_n.Exit.Position + new Vector2(0f, -240f), "YOUPI !", Palette.Gold, 60);
+        _fx.Confetti(_n.Exit.Position + new Vector2(-70f, -60f), 40);
+        _fx.Confetti(_n.Exit.Position + new Vector2(70f, -60f), 40);
     }
 
     // ---------------------------------------------------------------- bombs & blasts
@@ -281,23 +304,33 @@ public partial class GameWorld : Node2D
             foreach (var cat in _n.Cats.Where(c => c.Model.State == BombCatState.Exploded && !c.Blasted))
             {
                 cat.Blasted = true;
-                ApplyBlast(new Blast(cat.Model.Bounds.Center, cat.Model.Tuning.BlastRadius), "BOUM !");
+                ApplyBlast(new Blast(cat.Model.Bounds.Center, cat.Model.Tuning.BlastRadius), "BOUM !", Palette.CatPurple);
                 any = true;
             }
 
             foreach (var tnt in _n.Tnts.Where(t => t.Model.State == TntState.Exploded && !t.Blasted))
             {
                 tnt.Blasted = true;
-                ApplyBlast(new Blast(tnt.Model.Bounds.Center, TntCrate.BlastRadius), "KABOOM !");
+                ApplyBlast(new Blast(tnt.Model.Bounds.Center, TntCrate.BlastRadius), "KABOOM !", Palette.Crate);
                 any = true;
             }
         }
     }
 
-    private void ApplyBlast(Blast blast, string word)
+    private void ApplyBlast(Blast blast, string word, Color debris)
     {
-        _fxLayer.AddChild(ExplosionFx.Create(blast.Center.ToGodot(), blast.Radius, word));
-        Shake(18f);
+        var at = blast.Center.ToGodot();
+        _fx.AddChild(ExplosionFx.Create(at, blast.Radius, word, catFace: debris == Palette.CatPurple));
+        _fx.Explosion(at, blast.Radius, debris);
+        // Acid splash when the blast goes off just above a toxic pit.
+        foreach (var pit in Layout.ToxicPits)
+        {
+            if (!pit.Rect.ContainsX(at.X) || pit.SurfaceY < at.Y - 40f || pit.SurfaceY - at.Y > blast.Radius * 2f) continue;
+            for (int i = -2; i <= 2; i++) _fx.Drops(new Vector2(at.X + i * blast.Radius * 0.35f, pit.SurfaceY), i % 2 == 0 ? Palette.Acid : Palette.AcidFoam, 5, 1.1f, 0.45f);
+            _fx.Ring(new Vector2(at.X, pit.SurfaceY), 40f, blast.Radius * 1.6f, Palette.AcidFoam with { A = 0.85f }, 9f, 0.5f);
+        }
+
+        Shake(0.8f, 0.06f);
         if (!Lives.IsDead && !IsComplete && blast.Hits(Player.Hurtbox)) Kill(DeathCause.Explosion);
         foreach (var cat in _n.Cats) if (cat.Model.IsArmed && blast.Hits(cat.Model.Bounds)) cat.Model.Explode();
         foreach (var tnt in _n.Tnts) if (blast.Hits(tnt.Model.Bounds)) tnt.Model.CatchBlast();
@@ -313,7 +346,25 @@ public partial class GameWorld : Node2D
         if (IsComplete || !Lives.Kill(cause)) return false;
         Player.Die(cause);
         CurrentGag = DeathGags.Pick(cause, _rng.RandiRange(0, 1000) + _gagSeed++);
-        Shake(cause == DeathCause.Explosion ? 22f : 10f);
+        var at = Player.GlobalPosition;
+        switch (cause)
+        {
+            case DeathCause.Toxic:
+                _fx.Drops(at, Palette.Acid, 16, 1f);
+                _fx.Drops(at, Palette.AcidFoam, 6, 0.7f);
+                _fx.Ring(at, 20f, 110f, Palette.AcidFoam, 8f, 0.35f);
+                break;
+            case DeathCause.Chomped:
+                _fx.Impact(at + new Vector2(0f, -50f), new Vector2(0f, -1f), Palette.Plant, 1.2f);
+                _fx.Dust(at, 8);
+                break;
+            case DeathCause.Octopus:
+                _fx.Drops(at + new Vector2(0f, 20f), Palette.Acid, 12, 0.9f);
+                _fx.Impact(at + new Vector2(0f, -50f), new Vector2(0f, -1f), Palette.Octopus, 1f);
+                break;
+        }
+
+        Shake(cause == DeathCause.Explosion ? 0.9f : 0.55f, 0.09f);
         return true;
     }
 
@@ -334,14 +385,25 @@ public partial class GameWorld : Node2D
     private void UpdateCamera(float dt)
     {
         _camera.Position = CameraLogic.Update(Player.Center, Player.Facing, dt).ToGodot();
-        _shake = MathF.Max(0f, _shake - dt * 60f);
-        _camera.Offset = _shake > 0f ? new Vector2(_rng.RandfRange(-_shake, _shake), _rng.RandfRange(-_shake, _shake)) : Vector2.Zero;
+        ApplyShake(dt);
     }
 
-    private void Shake(float amount) => _shake = MathF.Max(_shake, amount);
+    private void ApplyShake(float dt)
+    {
+        _shake.Update(dt);
+        _camera.Offset = _shake.Offset.ToGodot();
+        _camera.Rotation = _shake.Roll;
+    }
+
+    /// <summary>Screen shake (trauma 0..1, VP-01) with optional freeze frames (VP-03).</summary>
+    private void Shake(float trauma, float hitStop = 0f)
+    {
+        _shake.Add(trauma);
+        if (hitStop > 0f) _hitStop.Request(hitStop);
+    }
 
     public void Comic(Vector2 at, string text, Color color, int size = 44) =>
-        _fxLayer.AddChild(ComicText.Create(at, text, color, size));
+        _fx.AddChild(ComicText.Create(at, text, color, size));
 
     public void Comic(NVec at, string text, Color color, int size = 44) => Comic(at.ToGodot(), text, color, size);
 

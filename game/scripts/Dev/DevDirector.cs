@@ -13,6 +13,7 @@ namespace EddyBoomOver.Game.Dev;
 /// Developer tooling driven by command-line user args (after "--"):
 ///   --selftest            in-engine integration scenarios, exit code 0/1 (CI)
 ///   --screenshots=DIR     scripted tour saving PNGs (docs, PR previews)
+///   --fxshots=DIR         close-ups of characters and effects, frame by frame (spec 007)
 ///   --demo                scripted run through the level (use with --write-movie)
 /// </summary>
 public partial class DevDirector : Node
@@ -37,6 +38,7 @@ public partial class DevDirector : Node
         var args = OS.GetCmdlineUserArgs();
         if (args.Contains("--selftest")) world.AddChild(new DevDirector(world, "selftest", ""));
         else if (args.FirstOrDefault(a => a.StartsWith("--screenshots=")) is { } s) world.AddChild(new DevDirector(world, "screenshots", s.Split('=', 2)[1]));
+        else if (args.FirstOrDefault(a => a.StartsWith("--fxshots=")) is { } fxs) world.AddChild(new DevDirector(world, "fxshots", fxs.Split('=', 2)[1]));
         else if (args.Contains("--demo")) world.AddChild(new DevDirector(world, "demo", ""));
     }
 
@@ -51,6 +53,7 @@ public partial class DevDirector : Node
             {
                 case "selftest": await SelfTest(); break;
                 case "screenshots": await Screenshots(_arg); break;
+                case "fxshots": await FxShots(_arg); break;
                 case "demo": await Demo(); break;
             }
         }
@@ -273,6 +276,89 @@ public partial class DevDirector : Node
         await HoldUntil(Move(1f), () => _w.IsComplete, 3f);
         await Seconds(1.6f);
         await Shot(dir, "10-complete.png");
+        GetTree().Quit();
+    }
+
+    // ================================================================= fx close-ups (spec 007)
+
+    private async Task FxShots(string dir)
+    {
+        System.IO.Directory.CreateDirectory(dir);
+        await Seconds(1.0f);
+
+        // Run cycle with footstep dust, then a jump and a double jump.
+        Hold(Move(1f));
+        await Seconds(0.45f);
+        await Shot(dir, "a1-run.png");
+        Hold(JumpWhile(1f), 0.3f);
+        await Seconds(0.22f);
+        await Shot(dir, "a2-jump.png");
+        Release();
+        await Until(() => P.IsOnFloor(), 2f);
+        await Frames(3);
+        await Shot(dir, "a3-land.png");
+
+        // Lit Chat-Bombe, then the whack with its smear, sparks and fire trail.
+        Teleport(640f, 1500f, 1);
+        await Until(() => Cat(0).Model.State == BombCatState.FuseLit, 3f);
+        await Seconds(0.5f);
+        await Shot(dir, "b1-fuse-lit.png");
+        Teleport(Cat(0).Model.Position.X - 105f, 1500f, 1);
+        Hold(Attack, 0.05f);
+        await Until(() => Cat(0).Model.State == BombCatState.Batted, 1f);
+        await Frames(2);
+        await Shot(dir, "b2-whack.png");
+        await Frames(9);
+        await Shot(dir, "b3-fire-trail.png");
+        await Until(() => Cat(0).Model.State == BombCatState.Exploded, 3f);
+        await Alive();
+
+        // Mushroom cloud, frame by frame: the second cat blows up at a safe distance.
+        var cat = Cat(1);
+        Teleport(cat.Model.Position.X - 420f, cat.Model.Position.Y, 1);
+        await Seconds(0.5f);
+        cat.Model.Explode();
+        float[] times = [0.05f, 0.18f, 0.45f, 0.8f, 1.1f, 1.45f, 1.75f];
+        float elapsed = 0f;
+        for (int i = 0; i < times.Length; i++)
+        {
+            await Seconds(times[i] - elapsed);
+            elapsed = times[i];
+            await Shot(dir, $"c{i + 1}-boom-{(int)(times[i] * 100):000}.png");
+        }
+
+        // TNT.
+        await Alive();
+        var tnt = _w.Nodes.Tnts[0];
+        Teleport(tnt.Model.Position.X - 70f, tnt.Model.Position.Y, 1);
+        await Frames(2);
+        Hold(Attack, 0.05f);
+        await Until(() => tnt.Model.State == TntState.Primed, 1f);
+        await Seconds(0.3f);
+        await Shot(dir, "d1-tnt-primed.png");
+        Teleport(2650f, 1500f, 1);
+        await Until(() => tnt.Model.State == TntState.Exploded, 2f);
+        await Seconds(0.3f);
+        await Shot(dir, "d2-kaboom.png");
+
+        // Octopus and Gueule-Plante.
+        await Alive();
+        await Seconds(1.2f);
+        Teleport(1640f, _w.Layout.RopeBridges[0].SurfaceY(1640f) - 4f, 1);
+        await Until(() => Octo.Model.Phase == OctopusPhase.Rising, 8f);
+        await Seconds(0.25f);
+        await Shot(dir, "e1-octopus.png");
+        await Alive();
+        Teleport(2780f, 1500f, 1);
+        await Until(() => Chomper.Model.JawOpenness > 0.85f, 4f);
+        await Shot(dir, "e2-gueule-plante.png");
+
+        // Victory pose.
+        await Alive();
+        Teleport(_w.Layout.Exit.X - 200f, _w.Layout.Exit.Y, 1);
+        await HoldUntil(Move(1f), () => _w.IsComplete, 3f);
+        await Seconds(0.5f);
+        await Shot(dir, "f1-victory.png");
         GetTree().Quit();
     }
 

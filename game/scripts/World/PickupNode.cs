@@ -1,4 +1,5 @@
 using EddyBoomOver.Core.Level;
+using EddyBoomOver.Game.Fx;
 using EddyBoomOver.Game.Render;
 using Godot;
 
@@ -28,6 +29,8 @@ public partial class PickupNode : Node2D
     {
         IsCollected = true;
         _collectT = 0f;
+        var color = Kind switch { PickupKind.Tacocat => Palette.Taco, PickupKind.DefuseKit => Palette.TntRed, _ => Palette.Gold };
+        FxSystem.Current?.Sparkle(_home, color, Kind == PickupKind.GoldenKitten ? 5 : 10);
     }
 
     public override void _Process(double delta)
@@ -64,20 +67,35 @@ public partial class PickupNode : Node2D
 
     private void DrawKitten()
     {
-        DrawCircle(Vector2.Zero, 28f, Palette.Gold with { A = 0.25f });
-        Toon.Poly(this, [new(-15f, -6f), new(-12f, -24f), new(-2f, -12f)], Palette.Gold, 3.5f);
-        Toon.Poly(this, [new(15f, -6f), new(12f, -24f), new(2f, -12f)], Palette.Gold, 3.5f);
-        Toon.Ellipse(this, Vector2.Zero, new Vector2(17f, 15f), Palette.Gold, 3.5f);
-        DrawCircle(new Vector2(-6f, -2f), 2.6f, Palette.Ink);
-        DrawCircle(new Vector2(6f, -2f), 2.6f, Palette.Ink);
-        DrawArc(new Vector2(-2f, 4f), 3f, 0f, Mathf.Pi, 6, Palette.Ink, 2f, true);
-        DrawArc(new Vector2(2f, 4f), 3f, 0f, Mathf.Pi, 6, Palette.Ink, 2f, true);
-        DrawCircle(new Vector2(-6f, -9f), 3f, Palette.White with { A = 0.8f });
+        float pulse = 0.50f + 0.14f * MathF.Sin(_time * 4f);
+        Toon.Glow(this, Vector2.Zero, 46f, Palette.GoldGlow with { A = pulse * 0.65f });
+        Toon.Glow(this, Vector2.Zero, 28f, Palette.Gold with { A = pulse * 0.48f });
+
+        Vector2[] earL = [new(-15f, -6f), new(-12f, -24f), new(-2f, -12f)];
+        Vector2[] earR = [new(15f, -6f), new(12f, -24f), new(2f, -12f)];
+        DrawColoredPolygon(earL, Palette.Gold);
+        DrawColoredPolygon(earR, Palette.Gold);
+        Toon.Closed(this, earL, Palette.GoldInk, 2.0f);
+        Toon.Closed(this, earR, Palette.GoldInk, 2.0f);
+
+        var head = Toon.EllipsePoints(Vector2.Zero, new Vector2(17f, 15f), 22);
+        DrawColoredPolygon(head, Palette.Gold.Lightened(0.08f));
+        DrawColoredPolygon(Toon.EllipsePoints(new Vector2(0f, 3.5f), new Vector2(15.2f, 11.2f), 18), Palette.Gold);
+        DrawColoredPolygon(Toon.EllipsePoints(new Vector2(-4f, -6f), new Vector2(9f, 5f), 12, -0.25f), Palette.GoldGlow with { A = 0.68f });
+        Toon.Closed(this, head, Palette.GoldInk, 2.0f);
+
+        // Delicate warm amber-brown cat face.
+        DrawCircle(new Vector2(-6f, -1.5f), 2.3f, Palette.GoldInk);
+        DrawCircle(new Vector2(6f, -1.5f), 2.3f, Palette.GoldInk);
+        DrawArc(new Vector2(-2.2f, 4f), 2.8f, 0.1f, Mathf.Pi - 0.1f, 6, Palette.GoldInk, 1.7f, true);
+        DrawArc(new Vector2(2.2f, 4f), 2.8f, 0.1f, Mathf.Pi - 0.1f, 6, Palette.GoldInk, 1.7f, true);
+        DrawCircle(new Vector2(0f, 1.8f), 1.6f, Palette.GoldInk);
+        Toon.Glint(this, new Vector2(-9f, -9f), new Vector2(-4f, -10.5f), 1.8f, 0.65f + 0.2f * MathF.Sin(_time * 5f));
     }
 
     private void DrawTacocat()
     {
-        DrawCircle(Vector2.Zero, 36f, Palette.Taco with { A = 0.25f });
+        Toon.Glow(this, Vector2.Zero, 62f, Palette.GoldGlow with { A = 0.45f });
         var shell = new List<Vector2>();
         for (int i = 0; i <= 14; i++)
         {
@@ -85,24 +103,33 @@ public partial class PickupNode : Node2D
             shell.Add(new Vector2(-Mathf.Cos(a) * 30f, 12f - Mathf.Sin(a) * 30f));
         }
 
-        // Lettuce zigzag along the opening.
         var lettuce = new List<Vector2>();
         for (int i = 0; i <= 10; i++) lettuce.Add(new Vector2(-28f + i * 5.6f, 12f + (i % 2 == 0 ? 0f : 8f)));
-        Toon.Polyline(this, lettuce.ToArray(), 6f, Palette.Lettuce, 2.5f);
-        Toon.Poly(this, shell.ToArray(), Palette.Taco, 4f);
-        Toon.Poly(this, [new(-22f, -8f), new(-20f, -30f), new(-8f, -16f)], Palette.Taco, 3.5f);
-        DrawCircle(new Vector2(-8f, -4f), 3f, Palette.Ink);
-        DrawCircle(new Vector2(6f, -4f), 3f, Palette.Ink);
-        DrawArc(new Vector2(-1f, 3f), 5f, 0.2f, Mathf.Pi - 0.2f, 8, Palette.Ink, 2.5f, true);
+        Toon.Polyline(this, lettuce.ToArray(), 6f, Palette.Lettuce, 2.0f);
+        DrawColoredPolygon(shell.ToArray(), Palette.Taco);
+        Toon.Closed(this, shell.ToArray(), Palette.GoldInk, 2.4f);
+
+        DrawCircle(new Vector2(-18f, -1f), 2.4f, Palette.GoldDark with { A = 0.55f });
+        DrawCircle(new Vector2(15f, 3f), 2.8f, Palette.GoldDark with { A = 0.55f });
+        DrawCircle(new Vector2(8f, -12f), 2.0f, Palette.GoldDark with { A = 0.5f });
+        Toon.Glint(this, new Vector2(-12f, -13f), new Vector2(-2f, -15f), 2.2f, 0.52f);
+        Vector2[] ear = [new(-22f, -8f), new(-20f, -30f), new(-8f, -16f)];
+        DrawColoredPolygon(ear, Palette.Taco);
+        Toon.Closed(this, ear, Palette.GoldInk, 2.2f);
+        DrawCircle(new Vector2(-8f, -4f), 2.6f, Palette.Ink);
+        DrawCircle(new Vector2(6f, -4f), 2.6f, Palette.Ink);
+        DrawArc(new Vector2(-1f, 3f), 5f, 0.2f, Mathf.Pi - 0.2f, 8, Palette.Ink, 2.0f, true);
     }
 
     private void DrawPliers()
     {
-        DrawCircle(Vector2.Zero, 34f, Palette.TntRed with { A = 0.18f });
-        Toon.Polyline(this, [new(-4f, -4f), new(-14f, 14f), new(-12f, 28f)], 8f, Palette.TntRed, 3.5f);
-        Toon.Polyline(this, [new(4f, -4f), new(14f, 14f), new(12f, 28f)], 8f, Palette.TntRed, 3.5f);
-        Toon.Poly(this, [new(-4f, -2f), new(-7f, -26f), new(-1f, -30f), new(2f, -4f)], Palette.Metal, 3.5f);
-        Toon.Poly(this, [new(4f, -2f), new(7f, -26f), new(1f, -30f), new(-2f, -4f)], Palette.Metal, 3.5f);
-        Toon.Circle(this, new Vector2(0f, -4f), 5f, Palette.Metal, 3f);
+        Toon.Glow(this, Vector2.Zero, 52f, Palette.White with { A = 0.42f });
+        Toon.Polyline(this, [new(-4f, -4f), new(-14f, 14f), new(-12f, 28f)], 8f, Palette.TntRed, 2.4f);
+        Toon.Polyline(this, [new(4f, -4f), new(14f, 14f), new(12f, 28f)], 8f, Palette.TntRed, 2.4f);
+        Toon.Poly(this, [new(-4f, -2f), new(-7f, -26f), new(-1f, -30f), new(2f, -4f)], Palette.Metal, 2.2f);
+        Toon.Poly(this, [new(4f, -2f), new(7f, -26f), new(1f, -30f), new(-2f, -4f)], Palette.Metal, 2.2f);
+        Toon.Circle(this, new Vector2(0f, -4f), 5f, Palette.Metal, 2.0f);
+        Toon.Glint(this, new Vector2(-5f, -22f), new Vector2(-4f, -12f), 2f);
+        Toon.Glint(this, new Vector2(-11f, 10f), new Vector2(-12f, 20f), 2.2f, 0.42f);
     }
 }

@@ -25,6 +25,7 @@ public static class LevelBuilder
         var level = new Node2D { Name = "Level" };
         root.AddChild(level);
 
+        level.AddChild(WorldPropsNode.Create(layout));
         foreach (var pit in layout.ToxicPits) level.AddChild(ToxicPitNode.Create(pit));
         foreach (var p in layout.Platforms)
         {
