@@ -31,5 +31,6 @@ Chaque feature du jeu naît d'une **spec** avant d'avoir du code. Le cycle :
 | 008 | [Décor, ambiance du marais & HUD](008-swamp-atmosphere/spec.md) | DA | ✅ démo |
 | 009 | [Retouche artistique des personnages](009-character-art/spec.md) | CA | ✅ démo |
 | 010 | [Rendu BD peint, profondeur 2.5D & personnages](010-painterly-render/spec.md) | PR | ✅ démo |
+| 011 | [Performance : 60 fps fluides](011-performance/spec.md) | PF | ✅ démo |
 
-Prochaines specs suggérées : 011 audio/SFX, 012 carte du monde, 013 boss Gueule-Plante.
+Prochaines specs suggérées : 012 audio/SFX, 013 carte du monde, 014 boss Gueule-Plante.
