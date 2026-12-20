@@ -1,3 +1,4 @@
+using EddyBoomOver.Core.Diagnostics;
 using EddyBoomOver.Core.Enemies;
 using EddyBoomOver.Core.Input;
 using EddyBoomOver.Core.Player;
@@ -15,6 +16,7 @@ namespace EddyBoomOver.Game.Dev;
 ///   --screenshots=DIR     scripted tour saving PNGs (docs, PR previews)
 ///   --fxshots=DIR         close-ups of characters and effects, frame by frame (spec 007)
 ///   --demo                scripted run through the level (use with --write-movie)
+///   --perfbench[=FILE]    demo run while sampling frame time, CPU and allocations (spec 011)
 /// </summary>
 public partial class DevDirector : Node
 {
@@ -40,6 +42,8 @@ public partial class DevDirector : Node
         else if (args.FirstOrDefault(a => a.StartsWith("--screenshots=")) is { } s) world.AddChild(new DevDirector(world, "screenshots", s.Split('=', 2)[1]));
         else if (args.FirstOrDefault(a => a.StartsWith("--fxshots=")) is { } fxs) world.AddChild(new DevDirector(world, "fxshots", fxs.Split('=', 2)[1]));
         else if (args.Contains("--demo")) world.AddChild(new DevDirector(world, "demo", ""));
+        else if (args.FirstOrDefault(a => a.StartsWith("--perfbench")) is { } pb)
+            world.AddChild(new DevDirector(world, "perfbench", pb.Contains('=') ? pb.Split('=', 2)[1] : ""));
     }
 
     public override async void _Ready()
@@ -55,6 +59,7 @@ public partial class DevDirector : Node
                 case "screenshots": await Screenshots(_arg); break;
                 case "fxshots": await FxShots(_arg); break;
                 case "demo": await Demo(); break;
+                case "perfbench": await PerfBench(_arg); break;
             }
         }
         catch (Exception e)
@@ -149,11 +154,27 @@ public partial class DevDirector : Node
     private async Task SelfTest()
     {
         var l = _w.Layout;
+        int chomperDraws = 0, hudStaticDraws = 0;
+        Chomper.Draw += () => chomperDraws++;
+        var hudStatic = _w.GetNode<EddyBoomOver.Game.UI.Hud>("Hud").StaticPanel;
         await Seconds(0.8f);
         Check("VS-02 spawn on floor", P.IsOnFloor() && MathF.Abs(P.Feet.X - l.PlayerSpawn.X) < 5f, $"feet={P.Feet}");
 
+        // PF-05: the Gueule-Plante is far off-screen at spawn: animated, but never redrawn.
+        // PF-09: nothing changes in the HUD while standing still: its static panel is not redrawn.
+        chomperDraws = 0;
+        hudStatic.Draw += () => hudStaticDraws++;
+        await Frames(30);
+        Check("PF-05 off-screen node not redrawn", chomperDraws == 0, $"draws={chomperDraws}");
+        Check("PF-09 static HUD not redrawn when unchanged", hudStaticDraws == 0, $"draws={hudStaticDraws}");
+        var baked = _w.GetNode<BackgroundNode>("Background").BakedLayers;
+        Check("PF-07 static backdrop layers baked once", baked.Count == 3 &&
+            baked.All(v => v.RenderTargetUpdateMode is SubViewport.UpdateMode.Once or SubViewport.UpdateMode.Disabled), $"baked={baked.Count}");
+
         await HoldUntil(Move(1f), () => false, 0.5f);
         Check("PM-01 runs right", P.Feet.X > l.PlayerSpawn.X + 150f, $"x={P.Feet.X:0}");
+
+        await CheckTeleportNotInterpolated();
 
         Teleport(280f, 1500f);
         await Frames(3);
@@ -204,6 +225,7 @@ public partial class DevDirector : Node
         Teleport(2960f, 1500f, 1);
         await Until(() => _w.Lives.IsDead, 4f);
         Check("CB-11 Gueule-Plante bites", _w.Lives.LastCause == DeathCause.Chomped, $"cause={_w.Lives.LastCause}");
+        Check("PF-05 node redrawn once on screen", chomperDraws > 0, $"draws={chomperDraws}");
         await Until(() => !_w.Lives.IsDead, 2f);
 
         Teleport(l.Exit.X - 60f, l.Exit.Y);
@@ -213,6 +235,19 @@ public partial class DevDirector : Node
         GD.Print($"[selftest] {_checks - _failures.Count}/{_checks} passed");
         if (_failures.Count > 0) GD.PrintErr($"[selftest] FAILED: {string.Join(", ", _failures)}");
         GetTree().Quit(_failures.Count == 0 ? 0 : 1);
+    }
+
+    /// <summary>PF-02: the frame right after a teleport already shows the camera at its destination.</summary>
+    private async Task CheckTeleportNotInterpolated()
+    {
+        Teleport(2400f, 1500f);
+        var target = GetViewport().GetCamera2D().GlobalPosition;
+        await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+        await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+        var vp = GetViewport();
+        var shown = vp.CanvasTransform.AffineInverse() * (vp.GetVisibleRect().Size * 0.5f);
+        Check("PF-02 teleport not interpolated", shown.DistanceTo(target) < 40f, $"shown={shown} target={target}");
+        await Frames(2);
     }
 
     // ================================================================= screenshots
@@ -371,9 +406,39 @@ public partial class DevDirector : Node
         await Frames(1);
     }
 
+    private async Task PerfBench(string file)
+    {
+        var probe = new PerfProbe();
+        await Seconds(1.5f);
+        GetTree().Root.AddChild(probe);
+        probe.Label = () => $"{P.Feet.X:0}";
+        probe.Begin();
+        if (file.StartsWith("still")) await Seconds(6f); // standing at spawn: isolates rendering cost
+        else await DemoRoute();
+        probe.End();
+        var summary = probe.Stats.Summary();
+        GD.Print($"[perfbench] fx={EddyBoomOver.Game.Fx.FxSystem.Current?.Quality.Name} {summary}");
+        if (!string.IsNullOrEmpty(file) && !file.StartsWith("still"))
+        {
+            System.IO.File.AppendAllText(file, $"fx={EddyBoomOver.Game.Fx.FxSystem.Current?.Quality.Name} {summary}\n");
+            System.IO.File.WriteAllText(System.IO.Path.ChangeExtension(file, ".csv"), probe.Csv);
+        }
+
+        // PF-06: average managed allocations must stay under budget, or the GC pauses during play.
+        bool ok = probe.Stats.WithinAllocBudget;
+        if (!ok) GD.PrintErr($"[perfbench] FAILED PF-06: {probe.Stats.AvgAllocBytes / 1024f:0.0} KB/frame > {FrameStats.AllocBudgetBytes / 1024} KB");
+        GetTree().Quit(ok ? 0 : 1);
+    }
+
     private async Task Demo()
     {
         await Seconds(1.5f);
+        await DemoRoute();
+        GetTree().Quit();
+    }
+
+    private async Task DemoRoute()
+    {
 
         // 1. Meadow: kittens + pliers, defuse the first Chat-Bombe.
         await HoldUntil(Move(1f), () => CatDist(0) < 260f || P.Feet.X > 1000f, 4f);
@@ -443,6 +508,5 @@ public partial class DevDirector : Node
         await Seconds(0.6f);
         await HoldUntil(Move(1f), () => _w.IsComplete, 5f);
         await Seconds(3.5f);
-        GetTree().Quit();
     }
 }
