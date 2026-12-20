@@ -2,6 +2,7 @@ using EddyBoomOver.Core.Level;
 using EddyBoomOver.Core.World;
 using EddyBoomOver.Game.Render;
 using Godot;
+using Aabb = EddyBoomOver.Core.Geometry.Aabb;
 
 namespace EddyBoomOver.Game.World;
 
@@ -10,7 +11,7 @@ namespace EddyBoomOver.Game.World;
 /// twisting tapered branches, twigs, serrated leaf tuft sprays, wispy Spanish moss,
 /// and a dramatic swamp tree rooted directly in the toxic pit on the right of the bridge (spec 010).
 /// </summary>
-public partial class WorldPropsNode : Node2D
+public partial class WorldPropsNode : Node2D, IBakedArt
 {
     private readonly record struct HeroTree(Vector2 Base, float Height, float Spread, int Facing, int Seed, bool SubmergedRoots);
 
@@ -46,6 +47,19 @@ public partial class WorldPropsNode : Node2D
 
     public override void _Ready() => Material = ProceduralMaterials.Foliage();
 
+    /// <summary>PF-13: each hero tree (canopy, moss, sprawling or submerged roots) and shrub, with a wide margin.</summary>
+    public void CollectArtRects(List<Aabb> into)
+    {
+        foreach (var t in _trees)
+        {
+            float half = t.Spread * 1.8f + 260f;
+            float top = t.Height * 1.5f + 220f;
+            into.Add(new Aabb(t.Base.X - half, t.Base.Y - top, half * 2f, top + (t.SubmergedRoots ? 320f : 200f)));
+        }
+
+        foreach (var (b, _) in _shrubs) into.Add(new Aabb(b.X - 140f, b.Y - 180f, 280f, 240f));
+    }
+
     private void PlaceTreeIfSupported(LevelLayout layout, float x, float expectedY, float height, float spread, int facing, int seed)
     {
         var p = layout.Platforms.FirstOrDefault(pl => !pl.IsOneWay && pl.Rect.Width >= 250f && pl.Rect.ContainsX(x) && MathF.Abs(pl.Rect.Y - expectedY) < 40f);
@@ -70,8 +84,8 @@ public partial class WorldPropsNode : Node2D
             float len = (24f + 16f * Toon.Hash(seed + i, 3)) * s;
             var tip = root + Vector2.FromAngle(ang) * len;
             var mid = root.Lerp(tip, 0.55f) + new Vector2(i * 4f * s, -6f * s);
-            DrawPolyline([root, mid, tip], Palette.SpanishMossDark, 3.2f * s, true);
-            DrawPolyline([root, mid, tip], Palette.SpanishMoss, 1.6f * s, true);
+            this.SpanPolyline([root, mid, tip], Palette.SpanishMossDark, 3.2f * s, true);
+            this.SpanPolyline([root, mid, tip], Palette.SpanishMoss, 1.6f * s, true);
         }
 
         if (Toon.Hash(seed, 5) > 0.35f)
@@ -153,8 +167,8 @@ public partial class WorldPropsNode : Node2D
             var p1 = new Vector2(plan.Branches[1].A.X + 12f, plan.Branches[1].A.Y - 6f);
             var p2 = new Vector2(plan.Branches[2].A.X - 10f, plan.Branches[2].A.Y - 4f);
             var p3 = new Vector2(plan.Branches[2].B.X + 6f, plan.Branches[2].B.Y);
-            DrawPolyline([p0, p1, p2, p3], Palette.TreeNearBarkDark with { A = 0.52f }, 3.8f, true);
-            DrawPolyline([p0, p1, p2, p3], Palette.MossDeep with { A = 0.55f }, 2.0f, true);
+            this.SpanPolyline([p0, p1, p2, p3], Palette.TreeNearBarkDark with { A = 0.52f }, 3.8f, true);
+            this.SpanPolyline([p0, p1, p2, p3], Palette.MossDeep with { A = 0.55f }, 2.0f, true);
         }
 
         // Lush layered watercolor canopy (dark under, soft midtones, sunlit crowns, delicate rim ink).
@@ -209,7 +223,7 @@ public partial class WorldPropsNode : Node2D
                 root + new Vector2(sway, slen),
                 root + new Vector2(-hw * 0.75f + sway * 0.35f, slen * 0.42f),
             ];
-            DrawColoredPolygon(pts, Palette.SpanishMossDark with { A = 0.85f });
+            this.SpanColoredPolygon(pts, Palette.SpanishMossDark with { A = 0.85f });
             DrawLine(root, root + new Vector2(sway * 0.85f, slen * 0.85f), Palette.SpanishMoss with { A = 0.8f }, 2f, true);
         }
     }

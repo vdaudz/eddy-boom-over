@@ -1,12 +1,16 @@
 using EddyBoomOver.Game.Render;
 using Godot;
+using Aabb = EddyBoomOver.Core.Geometry.Aabb;
 
 namespace EddyBoomOver.Game.World;
 
 /// <summary>Stone-arched cave mouth with mossy overhang + weathered wooden "EXIT ->" sign (spec 008).</summary>
-public partial class ExitNode : Node2D
+public partial class ExitNode : Node2D, IBakedArt
 {
     public static ExitNode Create(Vector2 feet) => new() { Position = feet, Name = "Exit", ZIndex = 0 };
+
+    /// <summary>PF-13: stone arch, moss drapes and the EXIT sign, with a wide margin.</summary>
+    public void CollectArtRects(List<Aabb> into) => into.Add(new Aabb(Position.X - 280f, Position.Y - 420f, 600f, 500f));
 
     public override void _Draw()
     {
@@ -42,9 +46,9 @@ public partial class ExitNode : Node2D
         DrawLine(new Vector2(-62f, -6f), new Vector2(-62f, -146f), Palette.Wood, 3f, true);
 
         Vector2[] board = [new(-132f, -192f), new(22f, -192f), new(54f, -160f), new(22f, -128f), new(-132f, -128f)];
-        DrawColoredPolygon(board, Palette.Wood);
-        DrawColoredPolygon([new(-130f, -190f), new(20f, -190f), new(30f, -180f), new(-130f, -180f)], Palette.Wood.Lightened(0.24f));
-        DrawColoredPolygon([new(-130f, -142f), new(32f, -142f), new(20f, -130f), new(-130f, -130f)], Palette.WoodDark with { A = 0.75f });
+        this.SpanColoredPolygon(board, Palette.Wood);
+        this.SpanColoredPolygon([new(-130f, -190f), new(20f, -190f), new(30f, -180f), new(-130f, -180f)], Palette.Wood.Lightened(0.24f));
+        this.SpanColoredPolygon([new(-130f, -142f), new(32f, -142f), new(20f, -130f), new(-130f, -130f)], Palette.WoodDark with { A = 0.75f });
         Toon.Closed(this, board, Palette.Ink, 5f);
         DrawCircle(new Vector2(-118f, -176f), 2.8f, Palette.Metal);
         DrawCircle(new Vector2(-118f, -144f), 2.8f, Palette.Metal);

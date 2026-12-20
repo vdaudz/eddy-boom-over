@@ -8,11 +8,21 @@ namespace EddyBoomOver.Game.World;
 /// <summary>
 /// 5-layer watercolor parallax swamp canyon using FoliageCanopy silhouettes and world-anchored
 /// painterly shader wash (spec 010, zero hard outlines on distant planes).
+/// The static layers (hills, mid forest, near silhouettes) are rendered once into a texture and shown as
+/// textured quads, instead of re-submitting thousands of vector triangles every frame (spec 011, PF-07).
 /// </summary>
 public partial class BackgroundNode : CanvasLayer
 {
     private const float TileWidth = 2400f;
+
+    /// <summary>Bottom of every baked layer (layer-local): the ground fill ends at 1450.</summary>
+    public const float BakeBottom = 1460f;
+
     private readonly List<(Node2D Node, float Factor, float Drift)> _layers = new();
+    private readonly List<SubViewport> _baked = new();
+
+    /// <summary>Render targets of the baked layers (PF-07), each updated once.</summary>
+    public IReadOnlyList<SubViewport> BakedLayers => _baked;
     private float _time;
     private AtmosphereQuality _quality = AtmosphereQuality.High;
 
@@ -20,38 +30,89 @@ public partial class BackgroundNode : CanvasLayer
     {
         Layer = -10;
         FollowViewportEnabled = false;
+        // Parallax is driven in _Process from the camera's rendered (interpolated) transform: run after the
+        // camera has updated it, and do not interpolate the layers a second time (spec 011, PF-01).
+        ProcessPriority = 100;
+        PhysicsInterpolationMode = PhysicsInterpolationModeEnum.Off;
 
         var fx = FxQuality.Select(OS.GetCmdlineUserArgs(), Engine.GetArchitectureName());
         _quality = AtmosphereQuality.From(fx);
         var washMat = ProceduralMaterials.Backdrop();
 
         AddChild(new SkyLayer(_quality));
-        AddLayer(new FarHillsLayer(0, Palette.HillFar.Lightened(0.08f), new Color("d9e4cf").Lerp(Palette.HillFar, 0.3f), 430f, 82f) { Material = washMat }, 0.08f);
+        AddLayer(new FarHillsLayer(0, Palette.HillFar.Lightened(0.08f), new Color("d9e4cf").Lerp(Palette.HillFar, 0.3f), 430f, 82f) { Material = washMat, Name = "FarHills" }, 0.08f, bakeTop: 540f);
 
         if (_quality.MistLayers >= 2)
             AddLayer(new MistBandLayer(1, 560f, 0.38f, 1.05f), 0.14f, drift: 9f);
 
-        AddLayer(new MidForestLayer(2, Palette.HillMid.Lightened(0.06f), Palette.TreeMid, Palette.TreeMidDark, 330f, 70f) { Material = washMat }, 0.24f);
+        AddLayer(new MidForestLayer(2, Palette.HillMid.Lightened(0.06f), Palette.TreeMid, Palette.TreeMidDark, 330f, 70f) { Material = washMat, Name = "MidForest" }, 0.24f, bakeTop: 240f);
 
         if (_quality.MistLayers >= 3)
             AddLayer(new MistBandLayer(3, 690f, 0.28f, 0.88f), 0.31f, drift: -6f);
 
-        AddLayer(new NearTreeSilhouetteLayer(4, Palette.TreeMid.Lerp(Palette.TreeMidDark, 0.55f), Palette.TreeNearCanopyDark.Lightened(0.08f), 230f) { Material = washMat }, 0.42f);
+        AddLayer(new NearTreeSilhouetteLayer(4, Palette.TreeMid.Lerp(Palette.TreeMidDark, 0.55f), Palette.TreeNearCanopyDark.Lightened(0.08f), 230f) { Material = washMat, Name = "NearTrees" }, 0.42f, bakeTop: 310f);
     }
 
-    private void AddLayer(Node2D node, float factor, float drift = 0f)
+    /// <param name="bakeTop">Top of the layer's drawing (layer-local, measured with ~50 px margin); baked when set.</param>
+    private void AddLayer(Node2D node, float factor, float drift = 0f, float? bakeTop = null)
     {
-        AddChild(node);
-        _layers.Add((node, factor, drift));
+        Node2D shown = node;
+        if (bakeTop is { } top) shown = Bake(node, top);
+        else AddChild(node);
+        _layers.Add((shown, factor, drift));
+    }
+
+    /// <summary>
+    /// Renders one horizontal period of <paramref name="layer"/> into a texture (once), then tiles it with sprites.
+    /// The layer still draws its neighbour tiles inside the viewport, so overflowing crowns wrap seamlessly.
+    /// The painterly wash is anchored in layer space (MODEL_MATRIX), which the viewport's canvas transform does not
+    /// affect: the baked texture is identical to the live drawing. Raspberry Pi (Low quality) bakes at half resolution.
+    /// </summary>
+    private Node2D Bake(Node2D layer, float top)
+    {
+        float scale = _quality == AtmosphereQuality.Low ? 0.5f : 1f;
+        var viewport = new SubViewport
+        {
+            Name = $"{layer.Name}Bake",
+            Size = new Vector2I((int)(TileWidth * scale), (int)MathF.Ceiling((BakeBottom - top) * scale)),
+            TransparentBg = true,
+            Disable3D = true,
+            RenderTargetUpdateMode = SubViewport.UpdateMode.Once,
+        };
+        AddChild(viewport);
+        // The canvas transform needs the viewport's canvas, which exists once it is in the tree.
+        viewport.CanvasTransform = new Transform2D(new Vector2(scale, 0f), new Vector2(0f, scale), new Vector2(0f, -top * scale));
+        viewport.AddChild(layer);
+        _baked.Add(viewport);
+
+        // Rendering over a transparent target leaves premultiplied colours: composite them as such.
+        var premultiplied = new CanvasItemMaterial { BlendMode = CanvasItemMaterial.BlendModeEnum.PremultAlpha };
+        var holder = new Node2D { Name = $"{layer.Name}Tiles" };
+        var texture = viewport.GetTexture();
+        for (int t = -1; t <= 2; t++)
+        {
+            holder.AddChild(new Sprite2D
+            {
+                Texture = texture,
+                Centered = false,
+                Position = new Vector2(t * TileWidth, top),
+                Scale = new Vector2(1f / scale, 1f / scale),
+                TextureRepeat = CanvasItem.TextureRepeatEnum.Enabled, // the period wraps: bilinear filtering stays seamless at tile joins
+                Material = premultiplied,
+            });
+        }
+
+        AddChild(holder);
+        return holder;
     }
 
     public override void _Process(double delta)
     {
         _time += (float)delta;
-        var cam = GetViewport().GetCamera2D();
-        if (cam is null) return;
-        var center = cam.GetScreenCenterPosition();
-        var size = GetViewport().GetVisibleRect().Size;
+        var viewport = GetViewport();
+        if (viewport.GetCamera2D() is null) return;
+        var size = viewport.GetVisibleRect().Size;
+        var center = viewport.CanvasTransform.AffineInverse() * (size * 0.5f);
         foreach (var (node, factor, drift) in _layers)
         {
             float x = SwampBackdrop.WrapOffset(center.X + _time * drift, factor, TileWidth);
@@ -90,7 +151,7 @@ public partial class BackgroundNode : CanvasLayer
                 float x = 160f + i * (size.X / rays);
                 float topW = 90f + 70f * Toon.Hash(i, 9);
                 float botW = topW * 2.4f;
-                DrawColoredPolygon(
+                this.SpanColoredPolygon(
                     [new(x, 0f), new(x + topW, 0f), new(x - 190f + botW, size.Y), new(x - 190f, size.Y)],
                     new Color(0.98f, 1f, 0.9f, 0.08f));
             }
@@ -136,7 +197,7 @@ public partial class BackgroundNode : CanvasLayer
             cols.Add(_base);
             pts.Add(new Vector2(ox, 1450f));
             cols.Add(_base);
-            DrawPolygon(pts.ToArray(), cols.ToArray());
+            this.SpanPolygon(pts.ToArray(), cols.ToArray());
         }
     }
 
@@ -216,7 +277,7 @@ public partial class BackgroundNode : CanvasLayer
             cols.Add(_hill.Lerp(Palette.Mist, 0.28f));
             pts.Add(new Vector2(ox, 1450f));
             cols.Add(_hill.Lerp(Palette.Mist, 0.28f));
-            DrawPolygon(pts.ToArray(), cols.ToArray());
+            this.SpanPolygon(pts.ToArray(), cols.ToArray());
 
             foreach (var tr in trees)
             {
@@ -288,7 +349,7 @@ public partial class BackgroundNode : CanvasLayer
         foreach (var ma in plan.MossAnchors)
         {
             float mLen = (36f + 64f * Toon.Hash(tr.Seed + (int)ma.X, 41)) * scale;
-            c.DrawColoredPolygon(
+            c.SpanColoredPolygon(
                 [new(ma.X - 4f, ma.Y), new(ma.X + 4f, ma.Y), new(ma.X + 2f, ma.Y + mLen * 0.65f), new(ma.X, ma.Y + mLen)],
                 shade with { A = 0.55f });
         }

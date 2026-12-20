@@ -6,6 +6,7 @@ using EddyBoomOver.Core.Player;
 using EddyBoomOver.Core.Progress;
 using EddyBoomOver.Game.Render;
 using EddyBoomOver.Game.World;
+using EddyBoomOver.Game.Input;
 using Godot;
 using NVec = System.Numerics.Vector2;
 
@@ -26,6 +27,9 @@ public partial class PlayerNode : CharacterBody2D
 
     /// <summary>When set, inputs come from this timeline instead of the gamepad (demo / self test).</summary>
     public InputTimeline? ScriptedInput { get; set; }
+
+    /// <summary>Ray from 30 px above the feet down to the ground (contact shadow).</summary>
+    public GroundProbe Ground { get; private set; } = null!;
 
     public bool IsDead { get; private set; }
     public bool IsLocked { get; set; }
@@ -50,6 +54,8 @@ public partial class PlayerNode : CharacterBody2D
             Shape = new CapsuleShape2D { Radius = 22f, Height = 92f },
             Position = new Vector2(0f, -46f),
         });
+        Ground = new GroundProbe(new Vector2(0f, -30f));
+        AddChild(Ground);
         Visual = new PlayerVisual(this);
         AddChild(Visual);
     }
@@ -58,12 +64,12 @@ public partial class PlayerNode : CharacterBody2D
     {
         if (ScriptedInput is not null) return ScriptedInput.Sample((float)GetPhysicsProcessDeltaTime());
         return new PlayerInput(
-            Godot.Input.GetAxis(GameActions.MoveLeft, GameActions.MoveRight),
-            Godot.Input.GetAxis(GameActions.MoveUp, GameActions.MoveDown),
-            Godot.Input.IsActionJustPressed(GameActions.Jump),
-            Godot.Input.IsActionPressed(GameActions.Jump),
-            Godot.Input.IsActionJustPressed(GameActions.Attack),
-            Godot.Input.IsActionJustPressed(GameActions.Defuse));
+            Godot.Input.GetAxis(ActionNames.MoveLeft, ActionNames.MoveRight),
+            Godot.Input.GetAxis(ActionNames.MoveUp, ActionNames.MoveDown),
+            Godot.Input.IsActionJustPressed(ActionNames.Jump),
+            Godot.Input.IsActionPressed(ActionNames.Jump),
+            Godot.Input.IsActionJustPressed(ActionNames.Attack),
+            Godot.Input.IsActionJustPressed(ActionNames.Defuse));
     }
 
     /// <summary>Called by GameWorld once per physics frame.</summary>
@@ -133,6 +139,7 @@ public partial class PlayerNode : CharacterBody2D
     public void Respawn(Vector2 feet)
     {
         GlobalPosition = feet;
+        ResetPhysicsInterpolation(); // PF-02: appear at the destination, no interpolated streak
         Velocity = Vector2.Zero;
         Motor.Reset();
         Swing.Cancel();

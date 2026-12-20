@@ -3,6 +3,7 @@ using EddyBoomOver.Core.Level;
 using EddyBoomOver.Core.World;
 using EddyBoomOver.Game.Render;
 using Godot;
+using Aabb = EddyBoomOver.Core.Geometry.Aabb;
 
 namespace EddyBoomOver.Game.World;
 
@@ -10,7 +11,7 @@ namespace EddyBoomOver.Game.World;
 /// Painterly 2.5D mossy stone cliff block (solid) or shaded wooden scaffold plank (one-way).
 /// Collision stays strictly flush at Y = 0 while the sandy walkway extends behind/in front for depth (spec 010).
 /// </summary>
-public partial class PlatformNode : StaticBody2D
+public partial class PlatformNode : StaticBody2D, IBakedArt
 {
     private PlatformDef _def;
     private float _legDepth;
@@ -34,6 +35,10 @@ public partial class PlatformNode : StaticBody2D
         node.ZIndex = def.IsOneWay ? 1 : 0;
         return node;
     }
+
+    /// <summary>PF-13: block, walkway caps, moss drips, hanging roots and scaffold legs, with a wide margin.</summary>
+    public void CollectArtRects(List<Aabb> into) =>
+        into.Add(new Aabb(Position.X - 160f, Position.Y - 200f, _def.Rect.Width + 320f, _def.Rect.Height + _legDepth + 420f));
 
     public override void _Ready()
     {
@@ -69,7 +74,7 @@ public partial class PlatformNode : StaticBody2D
             outline.Add(new Vector2(-plan.LeftNotches[i] * 1.15f, h * i / vSteps));
 
         var pts = outline.ToArray();
-        DrawColoredPolygon(pts, Palette.Mortar);
+        this.SpanColoredPolygon(pts, Palette.Mortar);
         Toon.GradientRect(this, new Rect2(4f, 4f, MathF.Max(2f, w - 8f), MathF.Max(2f, h - 8f)),
             Palette.Mortar.Lightened(0.08f), Palette.Ink);
 
@@ -105,7 +110,7 @@ public partial class PlatformNode : StaticBody2D
                 float cy = blk.Y + 3f;
                 var cMid = new Vector2(cx + (Toon.Hash(seed + i, 6) - 0.5f) * 14f, blk.Y + blk.Height * 0.52f);
                 var cEnd = new Vector2(cMid.X + (Toon.Hash(seed + i, 7) - 0.5f) * 12f, blk.Y + blk.Height - 5f);
-                DrawPolyline([new(cx, cy), cMid, cEnd], inkMasonry, 1.5f, true);
+                this.SpanPolyline([new(cx, cy), cMid, cEnd], inkMasonry, 1.5f, true);
             }
         }
 
@@ -116,7 +121,7 @@ public partial class PlatformNode : StaticBody2D
         if (w >= 80f)
         {
             Vector2[] backGrass = [new(-2f, -backD - 2f), new(w + 2f, -backD - 2f), new(w + 2f, -backD + 4f), new(-2f, -backD + 4f)];
-            DrawColoredPolygon(backGrass, Palette.MossDeep with { A = 0.72f });
+            this.SpanColoredPolygon(backGrass, Palette.MossDeep with { A = 0.72f });
 
             Toon.GradientRect(this, new Rect2(-1f, -backD, w + 2f, backD + 2f), Palette.WalkwayTop, Palette.WalkwayMid);
             Toon.GradientRect(this, new Rect2(-1f, 0f, w + 2f, frontD), Palette.WalkwayMid, Palette.WalkwayShadow);
@@ -145,7 +150,7 @@ public partial class PlatformNode : StaticBody2D
             {
                 float px = 22f + Toon.Hash(seed + p, 48) * (w - 44f);
                 float py = -backD + 4f + Toon.Hash(seed + p, 49) * (backD + frontD - 8f);
-                DrawColoredPolygon(Toon.EllipsePoints(new(px, py), new Vector2(3.5f + 2.5f * Toon.Hash(seed + p, 50), 1.8f), 8),
+                this.SpanColoredPolygon(Toon.EllipsePoints(new(px, py), new Vector2(3.5f + 2.5f * Toon.Hash(seed + p, 50), 1.8f), 8),
                     Palette.WalkwayShadow with { A = 0.55f });
             }
 
@@ -217,8 +222,8 @@ public partial class PlatformNode : StaticBody2D
             new(m.X - hw * 0.90f, edgeY * 0.76f),
         ];
 
-        DrawColoredPolygon(shape.Select(p => p + new Vector2(0f, 3f)).ToArray(), Palette.Ink with { A = 0.20f });
-        DrawColoredPolygon(shape, Palette.MossDeep);
+        this.SpanColoredPolygon(shape.Select(p => p + new Vector2(0f, 3f)).ToArray(), Palette.Ink with { A = 0.20f });
+        this.SpanColoredPolygon(shape, Palette.MossDeep);
         Vector2[] mid =
         [
             new(m.X - hw + 2.5f, 1.5f),
@@ -230,8 +235,8 @@ public partial class PlatformNode : StaticBody2D
             new(dripX, MathF.Min(edgeY + 12f, dripY - 6f)),
             new(m.X - hw * 0.74f, edgeY - 3f),
         ];
-        DrawColoredPolygon(mid, Palette.MossLush);
-        DrawColoredPolygon(Toon.EllipsePoints(new Vector2(m.X - hw * 0.14f, topY + 3.5f), new Vector2(hw * 0.54f, 4.0f), 12),
+        this.SpanColoredPolygon(mid, Palette.MossLush);
+        this.SpanColoredPolygon(Toon.EllipsePoints(new Vector2(m.X - hw * 0.14f, topY + 3.5f), new Vector2(hw * 0.54f, 4.0f), 12),
             Palette.MossHighlight with { A = 0.78f });
         Toon.Closed(this, shape, Palette.Ink with { A = 0.58f }, 1.6f);
     }
@@ -243,7 +248,7 @@ public partial class PlatformNode : StaticBody2D
         var p2 = p1 + new Vector2((Toon.Hash(seed, 2) - 0.5f) * 34f, length * 0.36f);
         var p3 = p2 + new Vector2((Toon.Hash(seed, 3) - 0.5f) * 24f, length * 0.3f);
 
-        DrawColoredPolygon(Toon.EllipsePoints(p0 + new Vector2(0f, 3f), new Vector2(18f, 6f), 12), Palette.Ink with { A = 0.36f });
+        this.SpanColoredPolygon(Toon.EllipsePoints(p0 + new Vector2(0f, 3f), new Vector2(18f, 6f), 12), Palette.Ink with { A = 0.36f });
         Toon.TaperedStroke(this, [p0, p1, p2, p3], 14f, 3f, Palette.RootBark, Palette.RootBarkLight with { A = 0.6f }, Palette.TreeNearBarkDark, 1.9f);
 
         float dir1 = Toon.Hash(seed, 4) > 0.5f ? 1f : -1f;

@@ -7,6 +7,7 @@ using Aabb = EddyBoomOver.Core.Geometry.Aabb;
 using EddyBoomOver.Core.Input;
 using EddyBoomOver.Core.Level;
 using EddyBoomOver.Core.Progress;
+using EddyBoomOver.Core.Timing;
 using EddyBoomOver.Game.Actors;
 using EddyBoomOver.Game.Dev;
 using EddyBoomOver.Game.Fx;
@@ -45,6 +46,14 @@ public partial class GameWorld : Node2D
     public float ElapsedTime { get; private set; }
     public string? CurrentGag { get; private set; }
     public float QuitProgress => _quitCombo.Progress;
+
+    /// <summary>PF-11: 120 Hz physics on PC, 60 Hz on the Pi, with the same ~66 ms catch-up budget.</summary>
+    public override void _EnterTree()
+    {
+        int hz = TickRate.Select(OS.GetCmdlineUserArgs(), FxQuality.Select(OS.GetCmdlineUserArgs(), Engine.GetArchitectureName()));
+        Engine.PhysicsTicksPerSecond = hz;
+        Engine.MaxPhysicsStepsPerFrame = TickRate.MaxStepsPerFrame(hz);
+    }
 
     public override void _Ready()
     {
@@ -88,9 +97,12 @@ public partial class GameWorld : Node2D
         // Hit-stop (VP-03): freeze the simulation for a few frames on impact; particles and shake keep running.
         if (_hitStop.Consume(dt))
         {
+            Player.Visual.Frozen = true;
             ApplyShake(dt);
             return;
         }
+
+        Player.Visual.Frozen = false;
 
         _fx.BeginFrame();
         ElapsedTime += dt;
@@ -301,15 +313,17 @@ public partial class GameWorld : Node2D
         while (any)
         {
             any = false;
-            foreach (var cat in _n.Cats.Where(c => c.Model.State == BombCatState.Exploded && !c.Blasted))
+            foreach (var cat in _n.Cats)
             {
+                if (cat.Model.State != BombCatState.Exploded || cat.Blasted) continue;
                 cat.Blasted = true;
                 ApplyBlast(new Blast(cat.Model.Bounds.Center, cat.Model.Tuning.BlastRadius), "BOUM !", Palette.CatPurple);
                 any = true;
             }
 
-            foreach (var tnt in _n.Tnts.Where(t => t.Model.State == TntState.Exploded && !t.Blasted))
+            foreach (var tnt in _n.Tnts)
             {
+                if (tnt.Model.State != TntState.Exploded || tnt.Blasted) continue;
                 tnt.Blasted = true;
                 ApplyBlast(new Blast(tnt.Model.Bounds.Center, TntCrate.BlastRadius), "KABOOM !", Palette.Crate);
                 any = true;
@@ -376,11 +390,17 @@ public partial class GameWorld : Node2D
         CameraLogic.Snap(Player.Center, Player.Facing);
         _camera.Position = CameraLogic.Position.ToGodot();
         _camera.ResetSmoothing();
+        _camera.ResetPhysicsInterpolation();
     }
 
     // ---------------------------------------------------------------- helpers
 
-    private bool CanClimb(NVec center) => Layout.Climbables.Any(c => c.Rect.Contains(center));
+    private bool CanClimb(NVec center)
+    {
+        foreach (var c in Layout.Climbables)
+            if (c.Rect.Contains(center)) return true;
+        return false;
+    }
 
     private void UpdateCamera(float dt)
     {
@@ -413,6 +433,7 @@ public partial class GameWorld : Node2D
         Player.Respawn(feet.ToGodot());
         CameraLogic.Snap(Player.Center, Player.Facing);
         _camera.Position = CameraLogic.Position.ToGodot();
+        _camera.ResetPhysicsInterpolation();
     }
 
     /// <summary>Quit combo (Select + Start held, IP-04), evaluated by GameFlow even while paused.</summary>

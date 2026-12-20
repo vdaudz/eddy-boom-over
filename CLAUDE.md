@@ -22,6 +22,8 @@ godot --path game                                    # jouer
 godot --path game -- --screenshots=$PWD/artifacts/screenshots   # captures pour les PR
 godot --path game -- --fxshots=$PWD/artifacts/fx                # gros plans persos/effets (spec 007)
 godot --path game -- --fx=low                                    # effets allégés (défaut sur ARM / Raspberry Pi)
+godot --path game -- --perfbench=$PWD/artifacts/perf/run.txt    # parcours démo : fps réels, ralenti, CPU, allocations (spec 011)
+godot --path game -- --perfdiag                                  # coût de chaque couche (temps réel, GPU, appels de dessin)
 ```
 
 ## Architecture
@@ -29,6 +31,8 @@ godot --path game -- --fx=low                                    # effets allég
 - `game/scripts/World/GameWorld.cs` : orchestre une frame physique dans un ordre fixe, résout les interactions (AABB + explosions).
 - `game/scripts/Actors|World|UI|Fx` : nœuds Godot, dessin procédural (`Render/Toon.cs` : trait noir épais + aplats).
 - Pas de `.tscn` par entité : tout est construit depuis `LevelLayout` par `LevelBuilder`.
+- Performance (spec 011) : Godot n'agrège pas les polygones (1 polygone = 1 appel de dessin). Le décor fixe implémente
+  `IBakedArt` et est précuit par `Render/StaticArtBaker` ; les nœuds animés se redessinent dans `_Process`, jamais au tick.
 
 ## Contraintes
 - Moteur de rendu **Compatibility** obligatoire (Raspberry Pi / RetroPie). Testé par `ProjectContractTests`.

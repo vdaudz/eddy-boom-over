@@ -1,6 +1,7 @@
 using EddyBoomOver.Core.Fx;
 using EddyBoomOver.Core.Player;
 using EddyBoomOver.Core.Progress;
+using EddyBoomOver.Core.Timing;
 using EddyBoomOver.Game.Fx;
 using EddyBoomOver.Game.Render;
 using Godot;
@@ -23,12 +24,16 @@ public partial class PlayerVisual : Node2D
     private float _blinkIn = 2f;  // seconds before the next blink
     private int _blinkCount;
     private int _step;
-    private float? _groundBelow;
+    private float? _groundBelow;  // shadow distance below the feet, for the frame being drawn
+    private float? _groundY;      // world Y of the ground under the feet at the last tick
     private float _respawnPop;    // 1 -> 0
     private float _defuseT = -1f;
     private DeathCause? _death;
     private float _deathT;
     private Func<Color, Color> _tint = c => c;
+    private TickBlend _velocity;  // body velocity at the last two physics ticks (PF-10)
+    private Vector2 _v;           // velocity blended for the frame being drawn
+    private TickBlend _feet;      // feet position at the last two ticks: the drawn body sits at the blend
 
     public PlayerVisual(PlayerNode player)
     {
@@ -37,6 +42,18 @@ public partial class PlayerVisual : Node2D
     }
 
     public bool Invulnerable { get; set; }
+
+    /// <summary>Set by the world during hit-stop: the animation freezes with the simulation (VP-03).</summary>
+    public bool Frozen { get; set; }
+
+    /// <summary>Double-jump spin progress, 1 -> 0. Exposed for the PF-10 self test.</summary>
+    internal float FlipProgress => _flip;
+
+    public override void _Ready()
+    {
+        _velocity.Reset(_p.Velocity.ToNumerics());
+        _feet.Reset(_p.GlobalPosition.ToNumerics());
+    }
 
     private static FxSystem? Fx => FxSystem.Current;
 
@@ -84,21 +101,46 @@ public partial class PlayerVisual : Node2D
         _defuseT = -1f;
         _squash.Reset();
         _lean = 0f;
+        _velocity.Reset(System.Numerics.Vector2.Zero);
+        _feet.Reset(_p.GlobalPosition.ToNumerics());
         Fx?.Sparkle(_p.GlobalPosition + new Vector2(0f, -50f), Palette.White, 8);
     }
 
+    /// <summary>
+    /// Physics tick: samples the body state only. The animation itself advances per rendered frame
+    /// (<see cref="_Process"/>), so squash, spin and run cycle stay as smooth as the interpolated transform (PF-10).
+    /// </summary>
     public void Tick(float dt)
     {
+        var feet = _p.GlobalPosition.ToNumerics();
+        if (System.Numerics.Vector2.DistanceSquared(feet, _feet.Current) > 200f * 200f) _feet.Reset(feet); // teleport
+        else _feet.Push(feet);
+        _velocity.Push(_p.Velocity.ToNumerics());
+        _groundY = _death is null ? feet.Y + _p.Ground.Distance() - 30f : null;
+    }
+
+    public override void _Process(double delta)
+    {
+        float f = (float)Engine.GetPhysicsInterpolationFraction();
+        _v = _velocity.At(f).ToGodot();
+        // The ground stays put in the world: measure it from the drawn (interpolated) feet, not the last tick.
+        _groundBelow = _groundY - _feet.At(f).Y;
+        if (!Frozen) Animate((float)delta);
+        QueueRedraw();
+    }
+
+    private void Animate(float dt)
+    {
         _time += dt;
-        float speed = MathF.Abs(_p.Velocity.X);
-        if (_p.Motor.IsClimbing) _runPhase += MathF.Abs(_p.Velocity.Y) * dt * 0.045f;
+        float speed = MathF.Abs(_v.X);
+        if (_p.Motor.IsClimbing) _runPhase += MathF.Abs(_v.Y) * dt * 0.045f;
         else _runPhase += speed * dt * 0.032f;
         _flip = MathF.Max(0f, _flip - dt * 3.2f);
         _squash.Update(dt);
 
         bool onFloor = _p.IsOnFloor();
         bool alive = _death is null;
-        float leanTarget = alive && !_p.Motor.IsClimbing ? Mathf.Clamp(_p.Velocity.X * _p.Facing / 420f, -1f, 1f) * (onFloor ? 0.1f : 0.06f) : 0f;
+        float leanTarget = alive && !_p.Motor.IsClimbing ? Mathf.Clamp(_v.X * _p.Facing / 420f, -1f, 1f) * (onFloor ? 0.1f : 0.06f) : 0f;
         _lean = Mathf.Lerp(_lean, leanTarget, 1f - MathF.Exp(-dt * 12f));
 
         _blinkIn -= dt;
@@ -112,7 +154,6 @@ public partial class PlayerVisual : Node2D
             if (alive && onFloor && speed > 200f) Fx?.Dust(_p.GlobalPosition + new Vector2(-_p.Facing * 10f, 0f), 2, -_p.Facing, 0.75f);
         }
 
-        _groundBelow = alive ? Toon.GroundDistance(_p, _p.GlobalPosition + new Vector2(0f, -30f)) - 30f : null;
         _respawnPop = MathF.Max(0f, _respawnPop - dt * 4f);
         if (_defuseT >= 0f)
         {
@@ -122,7 +163,6 @@ public partial class PlayerVisual : Node2D
 
         if (_death is not null) _deathT += dt;
         Modulate = Invulnerable && _death is null && (int)(_time * 14f) % 2 == 0 ? new Color(1, 1, 1, 0.35f) : Colors.White;
-        QueueRedraw();
     }
 
     public override void _Draw()
@@ -135,7 +175,7 @@ public partial class PlayerVisual : Node2D
 
         _tint = c => c;
         int f = _p.Facing;
-        var v = _p.Velocity;
+        var v = _v;
         bool onFloor = _p.IsOnFloor();
         float sx = 1f, sy = 1f;
         if (!onFloor && !_p.Motor.IsClimbing)
@@ -183,7 +223,7 @@ public partial class PlayerVisual : Node2D
 
     private void DrawBody(bool onFloor)
     {
-        var v = _p.Velocity;
+        var v = _v;
         bool climbing = _p.Motor.IsClimbing;
         bool running = onFloor && MathF.Abs(v.X) > 30f;
         bool defusing = _defuseT >= 0f;
@@ -206,14 +246,14 @@ public partial class PlayerVisual : Node2D
 
         // --- Backpack (rounded leather pack with flap & strap, fine ink) ---
         float pack = running ? 2f * MathF.Cos(_runPhase * 2f) : 0f;
-        Vector2[] packBody =
+        ReadOnlySpan<Vector2> packBody =
         [
             new(-26f, -69f + pack), new(-11f, -72f + pack), new(-10f, -43f + pack),
             new(-24f, -42f + pack), new(-29f, -52f + pack),
         ];
-        DrawColoredPolygon(packBody, C(Palette.Leather));
-        DrawColoredPolygon([new(-29f, -52f + pack), new(-24f, -42f + pack), new(-10f, -43f + pack), new(-10f, -52f + pack)], C(Palette.BatDark with { A = 0.6f }));
-        Vector2[] flap = [new(-27f, -69f + pack), new(-11f, -72f + pack), new(-11f, -57f + pack), new(-26f, -56f + pack)];
+        this.SpanColoredPolygon(packBody, C(Palette.Leather));
+        this.SpanColoredPolygon([new(-29f, -52f + pack), new(-24f, -42f + pack), new(-10f, -43f + pack), new(-10f, -52f + pack)], C(Palette.BatDark with { A = 0.6f }));
+        ReadOnlySpan<Vector2> flap = [new(-27f, -69f + pack), new(-11f, -72f + pack), new(-11f, -57f + pack), new(-26f, -56f + pack)];
         Toon.Poly(this, flap, C(Palette.Leather.Lightened(0.08f)), 2.0f);
         Toon.Rect(this, new Rect2(-22f, -59f + pack, 6f, 6f), C(Palette.Gold), 1.6f);
         Toon.Closed(this, packBody, Palette.Ink, 2.4f);
@@ -254,15 +294,15 @@ public partial class PlayerVisual : Node2D
         }
 
         // --- Tunic with organic torn hem, shaded folds, subtle fur trim, and golden buckle belt ---
-        Vector2[] tunic =
+        ReadOnlySpan<Vector2> tunic =
         [
             new(-15f, -68f), new(15f, -68f), new(18.5f, -44f), new(20f, -35f),
             new(14.5f, -29.5f), new(9f, -34f), new(3.5f, -28f), new(-2.5f, -34.5f),
             new(-8.5f, -29f), new(-14f, -34f), new(-19.5f, -35f), new(-18f, -45f),
         ];
-        DrawColoredPolygon(tunic, C(Palette.Tunic));
-        DrawColoredPolygon([new(-15f, -68f), new(-4f, -68f), new(-6f, -44f), new(-2.5f, -34.5f), new(-8.5f, -29f), new(-14f, -34f), new(-19.5f, -35f), new(-18f, -45f)], C(Palette.TunicDark));
-        DrawColoredPolygon([new(8f, -66f), new(14f, -66f), new(17.5f, -44f), new(12f, -44f)], C(Palette.Tunic.Lightened(0.22f)));
+        this.SpanColoredPolygon(tunic, C(Palette.Tunic));
+        this.SpanColoredPolygon([new(-15f, -68f), new(-4f, -68f), new(-6f, -44f), new(-2.5f, -34.5f), new(-8.5f, -29f), new(-14f, -34f), new(-19.5f, -35f), new(-18f, -45f)], C(Palette.TunicDark));
+        this.SpanColoredPolygon([new(8f, -66f), new(14f, -66f), new(17.5f, -44f), new(12f, -44f)], C(Palette.Tunic.Lightened(0.22f)));
         DrawLine(new Vector2(-4f, -42f), new Vector2(-6f, -33f), C(Palette.TunicDark), 1.8f, true);
         DrawLine(new Vector2(6f, -42f), new Vector2(8f, -32f), C(Palette.TunicDark), 1.8f, true);
         Toon.Closed(this, tunic, Palette.Ink, 2.5f);
@@ -320,17 +360,17 @@ public partial class PlayerVisual : Node2D
         Toon.ShadedEllipse(this, ho + new Vector2(-18f, -83f), new Vector2(5.2f, 6.2f), C(Palette.Skin), 2.0f, -0.2f, 1f, 0.2f);
         DrawArc(ho + new Vector2(-18f, -83f), 2.5f, 0.4f, 2.7f, 6, C(Palette.SkinShade), 1.5f, true);
 
-        Vector2[] headPts =
+        ReadOnlySpan<Vector2> headPts =
         [
             ho + new Vector2(-19f, -98f), ho + new Vector2(24f, -98f), ho + new Vector2(27f, -86f),
             ho + new Vector2(25.5f, -72f), ho + new Vector2(16.5f, -63f), ho + new Vector2(2f, -63f),
             ho + new Vector2(-13f, -67f), ho + new Vector2(-20f, -78f),
         ];
-        DrawColoredPolygon(headPts, C(Palette.Skin));
-        DrawColoredPolygon([ho + new Vector2(-19f, -98f), ho + new Vector2(-5f, -98f), ho + new Vector2(-9f, -76f), ho + new Vector2(2f, -63f), ho + new Vector2(-13f, -67f), ho + new Vector2(-20f, -78f)], C(Palette.SkinShade with { A = 0.72f }));
-        DrawColoredPolygon([ho + new Vector2(-19f, -98f), ho + new Vector2(25f, -98f), ho + new Vector2(26f, -91.5f), ho + new Vector2(-19f, -91.5f)], C(Palette.SkinShade with { A = 0.65f }));
-        DrawColoredPolygon(Toon.EllipsePoints(ho + new Vector2(17.5f, -72f), new Vector2(5.2f, 3f), 10), C(Palette.SkinBlush with { A = 0.48f }));
-        DrawColoredPolygon(Toon.EllipsePoints(ho + new Vector2(-4f, -72f), new Vector2(4.6f, 2.8f), 10), C(Palette.SkinBlush with { A = 0.42f }));
+        this.SpanColoredPolygon(headPts, C(Palette.Skin));
+        this.SpanColoredPolygon([ho + new Vector2(-19f, -98f), ho + new Vector2(-5f, -98f), ho + new Vector2(-9f, -76f), ho + new Vector2(2f, -63f), ho + new Vector2(-13f, -67f), ho + new Vector2(-20f, -78f)], C(Palette.SkinShade with { A = 0.72f }));
+        this.SpanColoredPolygon([ho + new Vector2(-19f, -98f), ho + new Vector2(25f, -98f), ho + new Vector2(26f, -91.5f), ho + new Vector2(-19f, -91.5f)], C(Palette.SkinShade with { A = 0.65f }));
+        this.SpanColoredPolygon(Toon.EllipsePoints(stackalloc Vector2[10],ho + new Vector2(17.5f, -72f), new Vector2(5.2f, 3f)), C(Palette.SkinBlush with { A = 0.48f }));
+        this.SpanColoredPolygon(Toon.EllipsePoints(stackalloc Vector2[10],ho + new Vector2(-4f, -72f), new Vector2(4.6f, 2.8f)), C(Palette.SkinBlush with { A = 0.42f }));
         Toon.Closed(this, headPts, Palette.Ink, 2.5f);
 
         Toon.ShadedEllipse(this, ho + new Vector2(25.5f, -78.5f), new Vector2(4.6f, 3.8f), C(Palette.Skin), 1.9f, 0f, 1f, 0.16f);
@@ -368,26 +408,26 @@ public partial class PlayerVisual : Node2D
         DrawHorn(ho + new Vector2(-17f, -101f), -1f);
         DrawHorn(ho + new Vector2(23f, -101f), 1f);
 
-        var dome = new Vector2[17];
+        Span<Vector2> dome = stackalloc Vector2[17];
         for (int i = 0; i <= 16; i++)
         {
             float a = Mathf.Pi + Mathf.Pi * i / 16f;
             dome[i] = ho + new Vector2(3f, -97f) + new Vector2(Mathf.Cos(a) * 25f, MathF.Sin(a) * 20f);
         }
 
-        DrawColoredPolygon(dome, C(Palette.Helmet));
-        DrawColoredPolygon([dome[0], dome[1], dome[2], dome[3], dome[4], dome[5], dome[6], ho + new Vector2(-6f, -97f)], C(Palette.HelmetDark));
+        this.SpanColoredPolygon(dome, C(Palette.Helmet));
+        this.SpanColoredPolygon([dome[0], dome[1], dome[2], dome[3], dome[4], dome[5], dome[6], ho + new Vector2(-6f, -97f)], C(Palette.HelmetDark));
         Toon.Closed(this, dome, Palette.Ink, 2.6f);
         DrawLine(ho + new Vector2(3f, -116f), ho + new Vector2(3f, -99f), C(Palette.HelmetDark), 2.4f, true);
         Toon.Glint(this, ho + new Vector2(10f, -112f), ho + new Vector2(19f, -105.5f), 3.6f, _death is null ? 0.65f : 0.1f);
 
-        Vector2[] band =
+        ReadOnlySpan<Vector2> band =
         [
             ho + new Vector2(-23f, -97f), ho + new Vector2(-10f, -100.5f), ho + new Vector2(3f, -101.5f), ho + new Vector2(16f, -100.5f), ho + new Vector2(28.5f, -97f),
             ho + new Vector2(28.5f, -89.5f), ho + new Vector2(16f, -93f), ho + new Vector2(3f, -94f), ho + new Vector2(-10f, -93f), ho + new Vector2(-23f, -89.5f),
         ];
         Toon.Poly(this, band, C(Palette.HelmetDark), 2.2f);
-        DrawPolyline([ho + new Vector2(-19f, -97.5f), ho + new Vector2(3f, -100.2f), ho + new Vector2(24.5f, -97.5f)], C(Palette.Helmet.Lightened(0.24f)), 1.6f, true);
+        this.SpanPolyline([ho + new Vector2(-19f, -97.5f), ho + new Vector2(3f, -100.2f), ho + new Vector2(24.5f, -97.5f)], C(Palette.Helmet.Lightened(0.24f)), 1.6f, true);
         for (int i = 0; i < 5; i++)
         {
             float rx = -15.5f + i * 9.2f;
@@ -408,7 +448,7 @@ public partial class PlayerVisual : Node2D
     private void DrawHairTufts(Vector2 ho)
     {
         float bounce = MathF.Sin(_runPhase * 2f) * 1.2f;
-        Vector2[] backHair =
+        ReadOnlySpan<Vector2> backHair =
         [
             ho + new Vector2(-16f, -93f), ho + new Vector2(-25f, -90f + bounce), ho + new Vector2(-21.5f, -84.5f),
             ho + new Vector2(-26f, -80f + bounce), ho + new Vector2(-20f, -75f), ho + new Vector2(-22f, -71f + bounce),
@@ -446,7 +486,7 @@ public partial class PlayerVisual : Node2D
             var c1 = lead with { A = lead.A * k1 * k1 };
             var d0 = Vector2.FromAngle(a0);
             var d1 = Vector2.FromAngle(a1);
-            DrawPolygon([shoulder + d0 * 46f, shoulder + d0 * 104f, shoulder + d1 * 104f, shoulder + d1 * 46f], [c0 with { A = 0f }, c0, c1, c1 with { A = 0f }]);
+            this.SpanPolygon([shoulder + d0 * 46f, shoulder + d0 * 104f, shoulder + d1 * 104f, shoulder + d1 * 46f], [c0 with { A = 0f }, c0, c1, c1 with { A = 0f }]);
         }
 
         DrawArc(shoulder, 104f, angle - span * 0.55f, angle, 12, Palette.White with { A = alpha }, 5f, true);
@@ -478,8 +518,8 @@ public partial class PlayerVisual : Node2D
         var mid = hand + dir * 32f + n * 2f;
         var b = hand + dir * 66f;
 
-        float[] spikePos = [31f, 41f, 51f, 59f];
-        float[] spikeLen = [7.5f, 8.8f, 9.6f, 7.2f];
+        ReadOnlySpan<float> spikePos = [31f, 41f, 51f, 59f];
+        ReadOnlySpan<float> spikeLen = [7.5f, 8.8f, 9.6f, 7.2f];
         for (int i = 0; i < spikePos.Length; i++)
         {
             var at = hand + dir * spikePos[i];
@@ -492,7 +532,7 @@ public partial class PlayerVisual : Node2D
 
         Toon.Poly(this, [b + dir * 3f + n * 3f, b + dir * 12.5f, b + dir * 3f - n * 3f], Palette.Metal, 1.8f);
 
-        Vector2[] batPoly =
+        ReadOnlySpan<Vector2> batPoly =
         [
             a + n * 4.2f,
             mid + n * 6.5f,
@@ -504,8 +544,8 @@ public partial class PlayerVisual : Node2D
             mid - n * 6f,
             a - n * 4.2f,
         ];
-        DrawColoredPolygon(batPoly, C(Palette.Bat));
-        DrawColoredPolygon([mid + n * 4f, b - dir * 14f + n * 10f, b + n * 8f, b + n * 3f, mid + n * 2f], C(Palette.BatDark));
+        this.SpanColoredPolygon(batPoly, C(Palette.Bat));
+        this.SpanColoredPolygon([mid + n * 4f, b - dir * 14f + n * 10f, b + n * 8f, b + n * 3f, mid + n * 2f], C(Palette.BatDark));
         DrawLine(hand + dir * 18f - n * 2.5f, b - dir * 4f - n * 5f, C(Palette.Bat.Lightened(0.24f)), 2.0f, true);
         Toon.Ellipse(this, hand + dir * 45f + n * 1f, new Vector2(4f, 2.5f), C(Palette.BatDark), 1.3f, angle);
         Toon.Closed(this, batPoly, Palette.Ink, 2.3f);
@@ -518,11 +558,10 @@ public partial class PlayerVisual : Node2D
     private void DrawHorn(Vector2 baseCenter, float side)
     {
         // Compact proportional Viking horn (~18-20px) curving gracefully out and slightly up.
-        var spine = Toon.ToGodot(EddyBoomOver.Core.Geometry.OrganicShape.SampleQuadratic(
+        var spine = Toon.Quadratic(stackalloc Vector2[9],
             new(baseCenter.X, baseCenter.Y + 2f),
             new(baseCenter.X + 14f * side, baseCenter.Y - 1f),
-            new(baseCenter.X + 13f * side, baseCenter.Y - 17f),
-            8));
+            new(baseCenter.X + 13f * side, baseCenter.Y - 17f));
 
         Toon.TaperedStroke(this, spine, 8.8f, 2.1f, C(Palette.Horn), C(Palette.White with { A = 0.65f }), C(Palette.HornShade), 2.1f);
 
@@ -542,19 +581,19 @@ public partial class PlayerVisual : Node2D
         }
         else if (defusing)
         {
-            DrawPolyline([m + new Vector2(-6.5f, 0f), m + new Vector2(-2.2f, -3f), m + new Vector2(2f, 1.2f), m + new Vector2(6f, -2f)], Palette.Ink, 2.2f, true);
+            this.SpanPolyline([m + new Vector2(-6.5f, 0f), m + new Vector2(-2.2f, -3f), m + new Vector2(2f, 1.2f), m + new Vector2(6f, -2f)], Palette.Ink, 2.2f, true);
         }
         else if (!onFloor)
         {
-            float r = _p.Velocity.Y > 400f ? 6.8f : 5.0f;
+            float r = _v.Y > 400f ? 6.8f : 5.0f;
             Toon.Ellipse(this, m, new Vector2(r * 0.85f, r), Palette.Mouth, 2.0f);
-            DrawColoredPolygon(Toon.EllipsePoints(m + new Vector2(0f, r * 0.45f), new Vector2(r * 0.55f, r * 0.32f), 8), Palette.Pink);
+            this.SpanColoredPolygon(Toon.EllipsePoints(stackalloc Vector2[8],m + new Vector2(0f, r * 0.45f), new Vector2(r * 0.55f, r * 0.32f)), Palette.Pink);
         }
         else if (running || Cheering)
         {
-            Vector2[] grin = [m + new Vector2(-7.5f, -3.2f), m + new Vector2(8f, -3.2f), m + new Vector2(5.6f, 4.2f), m + new Vector2(0f, 6.5f), m + new Vector2(-5.2f, 4.2f)];
+            ReadOnlySpan<Vector2> grin = [m + new Vector2(-7.5f, -3.2f), m + new Vector2(8f, -3.2f), m + new Vector2(5.6f, 4.2f), m + new Vector2(0f, 6.5f), m + new Vector2(-5.2f, 4.2f)];
             Toon.Poly(this, grin, Palette.Mouth, 2.0f);
-            DrawColoredPolygon(Toon.EllipsePoints(m + new Vector2(1f, 3.8f), new Vector2(4f, 2f), 8), Palette.Pink);
+            this.SpanColoredPolygon(Toon.EllipsePoints(stackalloc Vector2[8],m + new Vector2(1f, 3.8f), new Vector2(4f, 2f)), Palette.Pink);
             DrawLine(m + new Vector2(-6f, -1.8f), m + new Vector2(6.6f, -1.8f), Palette.White, 2.4f);
         }
         else
@@ -577,7 +616,7 @@ public partial class PlayerVisual : Node2D
                 DrawSetTransform(new Vector2(0f, y), 0f, new Vector2(f, 1f));
                 DrawBody(true);
                 // Sooty frizzled hair puff around the head.
-                var frizz = Toon.ToGodot(EddyBoomOver.Core.Geometry.OrganicShape.FurBlob(new(2f, -95f), 26f, 18f, 22, 4.5f, 8, 7));
+                var frizz = Toon.FurBlob(stackalloc Vector2[22],new(2f, -95f), 26f, 18f, 4.5f, 8, 7);
                 Toon.Poly(this, frizz, charred, 3.5f);
                 // Soot face: wide white eyes with crossed X pupils.
                 Toon.Circle(this, new Vector2(7f, -83.5f), 8.5f, Palette.White, 3f);
@@ -606,7 +645,7 @@ public partial class PlayerVisual : Node2D
                 DrawSetTransform(hp, t * 9f, Vector2.One);
                 DrawHorn(new Vector2(-18f, -4f), -1f);
                 DrawHorn(new Vector2(20f, -4f), 1f);
-                Toon.Poly(this, Toon.EllipsePoints(Vector2.Zero, new Vector2(24f, 16f)).Take(15).ToArray(), Palette.Helmet, 4f);
+                Toon.Poly(this, Toon.EllipsePoints(stackalloc Vector2[28], Vector2.Zero, new Vector2(24f, 16f))[..15], Palette.Helmet, 4f);
                 Toon.Rect(this, new Rect2(-24f, -2f, 48f, 7f), Palette.HelmetDark, 3f);
                 DrawSetTransform(Vector2.Zero, 0f, Vector2.One);
                 break;
@@ -632,10 +671,11 @@ public partial class PlayerVisual : Node2D
                 DrawSetTransform(Vector2.Zero, 0f, new Vector2(1.5f * f, 0.32f));
                 DrawBody(true);
                 DrawSetTransform(Vector2.Zero, 0f, Vector2.One);
+                Span<Vector2> star = stackalloc Vector2[10];
                 for (int i = 0; i < 3; i++)
                 {
                     float a = t * 6f + i * Mathf.Tau / 3f;
-                    Toon.Poly(this, Toon.Star(new Vector2(Mathf.Cos(a) * 34f, -52f + Mathf.Sin(a) * 10f), 10f, 4.5f, 5), Palette.Spark, 2.5f);
+                    Toon.Poly(this, Toon.Star(star, new Vector2(Mathf.Cos(a) * 34f, -52f + Mathf.Sin(a) * 10f), 10f, 4.5f), Palette.Spark, 2.5f);
                 }
                 break;
             }

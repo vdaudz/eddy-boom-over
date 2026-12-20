@@ -3,12 +3,16 @@ using EddyBoomOver.Core.Level;
 using EddyBoomOver.Game.Fx;
 using EddyBoomOver.Game.Render;
 using Godot;
+using NVec = System.Numerics.Vector2;
 
 namespace EddyBoomOver.Game.Actors;
 
 /// <summary>Three-eyed toxic octopus: bubbles, then tentacles shoot up through the bridge (CB-14).</summary>
 public partial class OctopusNode : Node2D
 {
+    /// <summary>Local-space area covered by the drawing, for off-screen culling (PF-05). Mantle, tentacles and ripples.</summary>
+    public static readonly Rect2 CullBounds = new Rect2(-240f, -380f, 480f, 460f);
+
     private float _time;
     private float _dripClock;
     private OctopusPhase _lastPhase;
@@ -54,8 +58,11 @@ public partial class OctopusNode : Node2D
             }
         }
 
-        QueueRedraw();
     }
+
+    /// <summary>Redraw at most once per rendered frame (spec 011, PF-18): a redraw queued from a physics tick runs at the end of
+    /// that tick, so a slow frame catching up 4 ticks used to rebuild the drawing 4 times.</summary>
+    public override void _Process(double delta) => OnScreen.RedrawIfVisible(this, CullBounds);
 
     public override void _Draw()
     {
@@ -80,27 +87,29 @@ public partial class OctopusNode : Node2D
 
         // Concentric surface ripple ellipses around the emerging mantle and tentacles.
         float ripPulse = 0.5f + 0.5f * MathF.Sin(_time * 3.2f);
+        Span<Vector2> ripPts = stackalloc Vector2[28];
+        Span<Vector2> tRip = stackalloc Vector2[16];
         for (int r = 0; r < 3; r++)
         {
             float k = ((_time * 0.45f + r / 3f) % 1f);
             float rx = 104f + k * 54f;
             float ry = 10f + k * 6f;
-            var ripPts = Toon.EllipsePoints(new Vector2(0f, 18f), new Vector2(rx, ry), 28);
+            Toon.EllipsePoints(ripPts, new Vector2(0f, 18f), new Vector2(rx, ry));
             Toon.Closed(this, ripPts, Palette.AcidFoam with { A = (1f - k) * 0.55f * h }, 2.2f - k * 1.1f);
         }
         foreach (float tx in TentacleX)
         {
-            var tRip = Toon.EllipsePoints(new Vector2(tx, 20f), new Vector2(20f + ripPulse * 6f, 4.5f), 16);
+            Toon.EllipsePoints(tRip, new Vector2(tx, 20f), new Vector2(20f + ripPulse * 6f, 4.5f));
             Toon.Closed(this, tRip, Palette.AcidFoam with { A = 0.42f * h }, 1.6f);
         }
 
         // Smooth tapered tentacles curling naturally into integrated spiral tips.
         float[] xs = TentacleX;
+        Span<Vector2> spine = stackalloc Vector2[15];
         for (int t = 0; t < xs.Length; t++)
         {
             float len = Octopus.Reach * h * (t is 1 or 2 ? 1f : 0.82f);
             float side = t < 2 ? -1f : 1f;
-            var spine = new Vector2[15];
             for (int i = 0; i < 11; i++)
             {
                 float k = i / 10f;
@@ -134,22 +143,29 @@ public partial class OctopusNode : Node2D
 
         // Bulbous pear-shaped mantle emerging from the acid.
         float headY = 70f - 120f * h;
-        Vector2[] mantle =
-        [
-            .. Toon.ToGodot(EddyBoomOver.Core.Geometry.OrganicShape.SampleCubic(
-                new(-86f, headY + 34f), new(-94f, headY - 36f), new(-52f, headY - 82f), new(0f, headY - 82f), 8)),
-            .. Toon.ToGodot(EddyBoomOver.Core.Geometry.OrganicShape.SampleCubic(
-                new(0f, headY - 82f), new(52f, headY - 82f), new(94f, headY - 36f), new(86f, headY + 34f), 8)).Skip(1),
-            new(54f, headY + 58f), new(0f, headY + 62f), new(-54f, headY + 58f),
-        ];
-        DrawColoredPolygon(mantle, Palette.Octopus);
-        // Clean ordered right-side shadow crescent (zero crossing edges).
-        var rightCurve = Toon.ToGodot(EddyBoomOver.Core.Geometry.OrganicShape.SampleCubic(
-            new(6f, headY - 82f), new(54f, headY - 80f), new(94f, headY - 36f), new(86f, headY + 34f), 8));
-        var innerCurve = Toon.ToGodot(EddyBoomOver.Core.Geometry.OrganicShape.SampleCubic(
-            new(6f, headY - 82f), new(30f, headY - 60f), new(42f, headY - 12f), new(22f, headY + 60f), 8));
-        var mantleShade = rightCurve.Concat([new Vector2(54f, headY + 58f)]).Concat(innerCurve.Reverse()).ToArray();
-        DrawColoredPolygon(mantleShade, Palette.OctopusDark with { A = 0.56f });
+        // Left cubic (9 points) + right cubic without its shared first point (8) + 3 bottom points.
+        Span<NVec> mantleNum = stackalloc NVec[20];
+        Span<NVec> cubic = stackalloc NVec[9];
+        EddyBoomOver.Core.Geometry.OrganicShape.SampleCubic(
+            new(-86f, headY + 34f), new(-94f, headY - 36f), new(-52f, headY - 82f), new(0f, headY - 82f), mantleNum[..9]);
+        EddyBoomOver.Core.Geometry.OrganicShape.SampleCubic(
+            new(0f, headY - 82f), new(52f, headY - 82f), new(94f, headY - 36f), new(86f, headY + 34f), cubic);
+        cubic[1..].CopyTo(mantleNum[9..17]);
+        mantleNum[17] = new(54f, headY + 58f);
+        mantleNum[18] = new(0f, headY + 62f);
+        mantleNum[19] = new(-54f, headY + 58f);
+        Span<Vector2> mantle = Toon.AsGodot(mantleNum);
+        this.SpanColoredPolygon(mantle, Palette.Octopus);
+        // Clean ordered right-side shadow crescent (zero crossing edges): right curve, bottom point, inner curve reversed.
+        Span<NVec> shadeNum = stackalloc NVec[19];
+        EddyBoomOver.Core.Geometry.OrganicShape.SampleCubic(
+            new(6f, headY - 82f), new(54f, headY - 80f), new(94f, headY - 36f), new(86f, headY + 34f), shadeNum[..9]);
+        shadeNum[9] = new(54f, headY + 58f);
+        EddyBoomOver.Core.Geometry.OrganicShape.SampleCubic(
+            new(6f, headY - 82f), new(30f, headY - 60f), new(42f, headY - 12f), new(22f, headY + 60f), cubic);
+        cubic.Reverse();
+        cubic.CopyTo(shadeNum[10..]);
+        this.SpanColoredPolygon(Toon.AsGodot(shadeNum), Palette.OctopusDark with { A = 0.56f });
         Toon.Glint(this, new Vector2(-46f, headY - 48f), new Vector2(-18f, headY - 64f), 8f, 0.32f);
         DrawCircle(new Vector2(-44f, headY - 26f), 8.5f, Palette.OctopusDark);
         DrawCircle(new Vector2(40f, headY - 42f), 6.5f, Palette.OctopusDark);
@@ -173,6 +189,6 @@ public partial class OctopusNode : Node2D
         float my = 10f + 6f * MathF.Abs(MathF.Sin(_time * 5f));
         Toon.ShadedEllipse(this, new Vector2(0f, headY + 30f), new Vector2(20f, my + 4f), Palette.OctopusDark, 2.4f, shade: 0.25f);
         Toon.Ellipse(this, new Vector2(0f, headY + 30f), new Vector2(14.5f, my), Palette.Mouth, 2.2f);
-        DrawColoredPolygon(Toon.EllipsePoints(new Vector2(0f, headY + 30f + my * 0.35f), new Vector2(8f, my * 0.36f), 10), Palette.Mouth.Darkened(0.5f));
+        this.SpanColoredPolygon(Toon.EllipsePoints(stackalloc Vector2[10], new Vector2(0f, headY + 30f + my * 0.35f), new Vector2(8f, my * 0.36f)), Palette.Mouth.Darkened(0.5f));
     }
 }

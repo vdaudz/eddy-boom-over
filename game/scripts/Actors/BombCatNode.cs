@@ -1,4 +1,5 @@
 using EddyBoomOver.Core.Enemies;
+using EddyBoomOver.Core.Fx;
 using EddyBoomOver.Core.Level;
 using EddyBoomOver.Game.Fx;
 using EddyBoomOver.Game.Render;
@@ -11,12 +12,18 @@ namespace EddyBoomOver.Game.Actors;
 /// <summary>Chat-Bombe: purple cat with a fuse on its head (spec 002).</summary>
 public partial class BombCatNode : CharacterBody2D
 {
+    /// <summary>Local-space area covered by the drawing, for off-screen culling (PF-05). Body, tail, fuse sparks.</summary>
+    private GroundProbe _ground = null!;
+
+    public static readonly Rect2 CullBounds = new Rect2(-140f, -180f, 280f, 220f);
+
     private const float Gravity = 2200f;
     private float _time;
     private float _spin;
     private float _happy;
     private float _fxClock;
     private float _heartClock;
+    private readonly RateEmitter _sparks = new(), _flames = new(), _smoke = new(), _trailSparks = new(), _dust = new();
     private float? _groundBelow;
 
     public BombCat Model { get; private set; } = null!;
@@ -44,6 +51,8 @@ public partial class BombCatNode : CharacterBody2D
         CollisionLayer = PhysicsLayers.Bit(PhysicsLayers.Enemies);
         CollisionMask = PhysicsLayers.Bit(PhysicsLayers.World) | PhysicsLayers.Bit(PhysicsLayers.OneWay);
         FloorSnapLength = 10f;
+        _ground = new GroundProbe(new Vector2(0f, -20f));
+        AddChild(_ground);
         AddChild(new CollisionShape2D
         {
             Shape = new RectangleShape2D { Size = new Vector2(BombCat.BodySize.X - 8f, BombCat.BodySize.Y - 6f) },
@@ -91,7 +100,6 @@ public partial class BombCatNode : CharacterBody2D
         if (Model.State == BombCatState.Defused) _happy = MathF.Min(1f, _happy + dt * 3f);
         Model.SyncPosition(GlobalPosition.ToNumerics());
         EmitFx(dt);
-        QueueRedraw();
         return ev;
     }
 
@@ -104,6 +112,7 @@ public partial class BombCatNode : CharacterBody2D
     {
         if (!Model.ResetIfArmed()) return;
         GlobalPosition = Model.Spawn.ToGodot();
+        ResetPhysicsInterpolation();
         Velocity = Vector2.Zero;
         _spin = 0f;
     }
@@ -132,7 +141,7 @@ public partial class BombCatNode : CharacterBody2D
         var fx = FxSystem.Current;
         if (fx is null || !Visible) return;
         var m = Model;
-        _groundBelow = m.State == BombCatState.Batted ? null : Toon.GroundDistance(this, GlobalPosition + new Vector2(0f, -20f)) - 20f;
+        _groundBelow = m.State == BombCatState.Batted ? null : _ground.Distance() - 20f;
         _fxClock += dt;
 
         if (Lit)
@@ -141,7 +150,7 @@ public partial class BombCatNode : CharacterBody2D
             var tip = FuseTipLocal * new Vector2(Dir * swell, swell);
             if (m.State == BombCatState.Batted) tip = tip.Rotated(_spin);
             var world = GlobalPosition + BodyCenter + tip;
-            fx.FuseSparks(world, 1);
+            fx.FuseSparks(world, _sparks.Step(dt, fx.Rate(FxSystem.FuseSparksPerSecond)));
             fx.Glow(world, 52f + 10f * MathF.Sin(_time * 40f), Palette.SparkHot with { A = 0.78f });
             fx.Glow(GlobalPosition + BodyCenter, 70f + 60f * Urgency, Palette.TntRed with { A = 0.18f + 0.4f * Urgency });
 
@@ -151,10 +160,18 @@ public partial class BombCatNode : CharacterBody2D
                 if (m.State != BombCatState.Batted) fx.Sweat(GlobalPosition + BodyCenter + new Vector2(-Dir * 8f, -28f), -Dir);
             }
 
-            if (m.State == BombCatState.Batted) fx.FireTrail(GlobalPosition + BodyCenter, Velocity);
+            if (m.State == BombCatState.Batted)
+                fx.FireTrail(GlobalPosition + BodyCenter, Velocity,
+                    _flames.Step(dt, fx.Rate(FxSystem.TrailFlamesPerSecond)),
+                    _smoke.Step(dt, FxSystem.TrailSmokePerSecond),
+                    _trailSparks.Step(dt, fx.Rate(FxSystem.TrailSparksPerSecond)));
 
-            if (m.State == BombCatState.FuseLit && IsOnFloor() && MathF.Sin(_time * 14f) is > -0.25f and < 0.25f)
-                fx.Dust(GlobalPosition, 1, -Dir, 0.6f);
+            // Paw dust while running with a lit fuse: ~9 puffs per second (formerly a per-tick sine window).
+            if (m.State == BombCatState.FuseLit && IsOnFloor())
+            {
+                int puffs = _dust.Step(dt, 9f);
+                if (puffs > 0) fx.Dust(GlobalPosition, puffs, -Dir, 0.6f);
+            }
         }
         else if (m.State == BombCatState.Defused)
         {
@@ -166,6 +183,10 @@ public partial class BombCatNode : CharacterBody2D
             }
         }
     }
+
+    /// <summary>Redraw at most once per rendered frame (spec 011, PF-18): a redraw queued from a physics tick runs at the end of
+    /// that tick, so a slow frame catching up 4 ticks used to rebuild the drawing 4 times.</summary>
+    public override void _Process(double delta) => OnScreen.RedrawIfVisible(this, CullBounds);
 
     public override void _Draw()
     {
@@ -198,12 +219,11 @@ public partial class BombCatNode : CharacterBody2D
 
         // --- Curved S-shaped expressive cat tail ---
         float wag = MathF.Sin(_time * (lit ? 18f : 5f)) * (lit ? 7f : 9f);
-        var tail = Toon.ToGodot(EddyBoomOver.Core.Geometry.OrganicShape.SampleCubic(
+        var tail = Toon.Cubic(stackalloc Vector2[11],
             new(-24f, 4f),
             new(-42f, 2f),
             new(-38f + wag, -20f),
-            new(-48f + wag * 1.2f, -26f - (lit ? 6f : 0f)),
-            10));
+            new(-48f + wag * 1.2f, -26f - (lit ? 6f : 0f)));
         Toon.TaperedStroke(this, tail, 8.2f, 3.6f, body, light, dark, inkW * 0.9f);
         DrawLine(tail[3] + new Vector2(-3f, 0f), tail[3] + new Vector2(3f, 0f), dark, 2.2f, true);
         DrawLine(tail[6] + new Vector2(-2.5f, 0f), tail[6] + new Vector2(2.5f, 0f), dark, 2.0f, true);
@@ -213,14 +233,15 @@ public partial class BombCatNode : CharacterBody2D
         DrawCatLeg(new Vector2(6f, 10f), ph, dark, defused, batted, lit, inkW);
 
         // --- Arched quadruped feline body ---
-        Vector2[] torso =
-        [
-            .. Toon.ToGodot(EddyBoomOver.Core.Geometry.OrganicShape.SampleQuadratic(new(-26f, 8f), new(-8f, -15f), new(14f, -3f), 8)),
-            .. Toon.ToGodot(EddyBoomOver.Core.Geometry.OrganicShape.SampleQuadratic(new(14f, -3f), new(12f, 15f), new(-6f, 16f), 6)).Skip(1),
-            new(-22f, 14f),
-        ];
-        DrawColoredPolygon(torso, body);
-        DrawColoredPolygon(Toon.EllipsePoints(new Vector2(-6f, 11f), new Vector2(12f, 5.2f), 12), light with { A = 0.72f });
+        // Back curve (9 points) + belly curve without its shared first point (6) + rump point.
+        Span<Vector2> torso = stackalloc Vector2[16];
+        Span<Vector2> belly = stackalloc Vector2[7];
+        Toon.Quadratic(torso[..9], new(-26f, 8f), new(-8f, -15f), new(14f, -3f));
+        Toon.Quadratic(belly, new(14f, -3f), new(12f, 15f), new(-6f, 16f));
+        belly[1..].CopyTo(torso[9..15]);
+        torso[15] = new(-22f, 14f);
+        this.SpanColoredPolygon(torso, body);
+        this.SpanColoredPolygon(Toon.EllipsePoints(stackalloc Vector2[12],new Vector2(-6f, 11f), new Vector2(12f, 5.2f)), light with { A = 0.72f });
         // Cute tabby back stripes.
         DrawLine(new Vector2(-16f, -5f), new Vector2(-14f, 1f), dark, 3f, true);
         DrawLine(new Vector2(-9f, -6f), new Vector2(-8f, 1f), dark, 3f, true);
@@ -234,15 +255,15 @@ public partial class BombCatNode : CharacterBody2D
         // --- Expressive big head perched forward-up ---
         var hc = new Vector2(16f, -12f);
         float earTilt = lit ? -5f : 0f;
-        Vector2[] earL = [hc + new Vector2(-16f, -9f), hc + new Vector2(-15f + earTilt, -32f), hc + new Vector2(-2f, -17f)];
-        Vector2[] earR = [hc + new Vector2(16f, -8f), hc + new Vector2(17f + earTilt, -31f), hc + new Vector2(3f, -16f)];
+        ReadOnlySpan<Vector2> earL = [hc + new Vector2(-16f, -9f), hc + new Vector2(-15f + earTilt, -32f), hc + new Vector2(-2f, -17f)];
+        ReadOnlySpan<Vector2> earR = [hc + new Vector2(16f, -8f), hc + new Vector2(17f + earTilt, -31f), hc + new Vector2(3f, -16f)];
         Toon.Poly(this, earL, body, inkW);
         Toon.Poly(this, earR, body, inkW);
-        DrawColoredPolygon([hc + new Vector2(-12.5f, -12f), hc + new Vector2(-12.5f + earTilt * 0.8f, -25f), hc + new Vector2(-5f, -16f)], Palette.Pink.Darkened(0.08f));
-        DrawColoredPolygon([hc + new Vector2(12.5f, -11f), hc + new Vector2(13f + earTilt * 0.8f, -24f), hc + new Vector2(6f, -15.5f)], Palette.Pink.Darkened(0.08f));
+        this.SpanColoredPolygon([hc + new Vector2(-12.5f, -12f), hc + new Vector2(-12.5f + earTilt * 0.8f, -25f), hc + new Vector2(-5f, -16f)], Palette.Pink.Darkened(0.08f));
+        this.SpanColoredPolygon([hc + new Vector2(12.5f, -11f), hc + new Vector2(13f + earTilt * 0.8f, -24f), hc + new Vector2(6f, -15.5f)], Palette.Pink.Darkened(0.08f));
 
         Toon.ShadedEllipse(this, hc, new Vector2(22f, 18.5f), body, inkW, 0f, -1f, 0.16f);
-        DrawColoredPolygon(Toon.EllipsePoints(hc + new Vector2(2f, -11f), new Vector2(9f, 4.2f), 10), light with { A = 0.55f });
+        this.SpanColoredPolygon(Toon.EllipsePoints(stackalloc Vector2[10],hc + new Vector2(2f, -11f), new Vector2(9f, 4.2f)), light with { A = 0.55f });
         DrawLine(hc + new Vector2(-3f, -16.5f), hc + new Vector2(-2f, -11f), dark, 2.2f, true);
         DrawLine(hc + new Vector2(2f, -17f), hc + new Vector2(2f, -11f), dark, 2.2f, true);
         DrawLine(hc + new Vector2(7f, -16f), hc + new Vector2(6f, -11f), dark, 2.2f, true);
@@ -252,19 +273,18 @@ public partial class BombCatNode : CharacterBody2D
         var fuseTip = FuseTipLocal;
         float fuseLen = FuseLength;
         Toon.Rect(this, new Rect2(fuseBase + new Vector2(-5.5f, -3.5f), new Vector2(11f, 6.5f)), Palette.FuseCap, 1.8f);
-        var fuseCurve = Toon.ToGodot(EddyBoomOver.Core.Geometry.OrganicShape.SampleQuadratic(
+        var fuseCurve = Toon.Quadratic(stackalloc Vector2[9],
             new(fuseBase.X, fuseBase.Y - 2f),
             new(fuseBase.X - 2f, fuseBase.Y - fuseLen * 0.5f),
-            new(fuseTip.X, fuseTip.Y),
-            8));
+            new(fuseTip.X, fuseTip.Y));
         Toon.Polyline(this, fuseCurve, 3.8f, Palette.Fuse, 1.6f);
 
         if (lit)
         {
             float r = 10f + 4f * MathF.Sin(_time * 42f);
             Toon.Glow(this, fuseTip, r * 3.0f, Palette.Spark with { A = 0.45f });
-            Toon.Poly(this, Toon.Star(fuseTip, r + 9f, r * 0.30f, 8, _time * 10f), Palette.SparkHot, 1.6f);
-            Toon.Poly(this, Toon.Star(fuseTip, r + 2.5f, r * 0.36f, 6, -_time * 15f), Palette.Spark, 0f);
+            Toon.Poly(this, Toon.Star(stackalloc Vector2[16],fuseTip, r + 9f, r * 0.30f, _time * 10f), Palette.SparkHot, 1.6f);
+            Toon.Poly(this, Toon.Star(stackalloc Vector2[12],fuseTip, r + 2.5f, r * 0.36f, -_time * 15f), Palette.Spark, 0f);
             DrawCircle(fuseTip, r * 0.4f, Palette.ExplosionCore);
             DrawCircle(fuseTip, r * 0.22f, Palette.White);
         }
@@ -312,15 +332,15 @@ public partial class BombCatNode : CharacterBody2D
             }
 
             var mo = hc + new Vector2(5f, 7.5f);
-            DrawColoredPolygon([mo + new Vector2(-2.6f, -4f), mo + new Vector2(2.6f, -4f), mo + new Vector2(0f, -1f)], Palette.Pink);
+            this.SpanColoredPolygon([mo + new Vector2(-2.6f, -4f), mo + new Vector2(2.6f, -4f), mo + new Vector2(0f, -1f)], Palette.Pink);
             if (lit)
             {
                 Toon.Ellipse(this, mo + new Vector2(0f, 2.5f), new Vector2(6.5f, 5f + 3f * urgency), Palette.Mouth, 1.8f);
-                DrawColoredPolygon(Toon.EllipsePoints(mo + new Vector2(0f, 5f + urgency), new Vector2(3.5f, 1.8f), 8), Palette.Pink);
+                this.SpanColoredPolygon(Toon.EllipsePoints(stackalloc Vector2[8],mo + new Vector2(0f, 5f + urgency), new Vector2(3.5f, 1.8f)), Palette.Pink);
             }
             else
             {
-                DrawPolyline([mo + new Vector2(-6f, 0f), mo + new Vector2(-2f, 2.5f), mo + new Vector2(0f, 0f), mo + new Vector2(2f, 2.5f), mo + new Vector2(6f, 0f)], Palette.Ink, 1.9f, true);
+                this.SpanPolyline([mo + new Vector2(-6f, 0f), mo + new Vector2(-2f, 2.5f), mo + new Vector2(0f, 0f), mo + new Vector2(2f, 2.5f), mo + new Vector2(6f, 0f)], Palette.Ink, 1.9f, true);
             }
 
             float tw = MathF.Sin(_time * (lit ? 30f : 4f)) * (lit ? 2f : 1f);

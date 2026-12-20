@@ -1,4 +1,5 @@
 using EddyBoomOver.Core.Input;
+using EddyBoomOver.Game.Input;
 using Godot;
 
 namespace EddyBoomOver.Game.World;
@@ -18,9 +19,9 @@ public partial class GameFlow : Node
     public override void _Process(double delta)
     {
         var tree = GetTree();
-        bool select = Godot.Input.IsActionPressed(GameActions.Restart);
-        bool start = Godot.Input.IsActionPressed(GameActions.Pause);
-        if (_world.UpdateQuitCombo(select, start, (float)delta) || (tree.Paused && Godot.Input.IsActionJustPressed(GameActions.Quit)))
+        bool select = Godot.Input.IsActionPressed(ActionNames.Restart);
+        bool start = Godot.Input.IsActionPressed(ActionNames.Pause);
+        if (_world.UpdateQuitCombo(select, start, (float)delta) || (tree.Paused && Godot.Input.IsActionJustPressed(ActionNames.Quit)))
         {
             tree.Quit();
             return;
@@ -28,12 +29,12 @@ public partial class GameFlow : Node
 
         if (_world.IsComplete)
         {
-            if (_world.CompleteFor > 1f && Godot.Input.IsActionJustPressed(GameActions.Jump)) Restart(tree);
+            if (_world.CompleteFor > 1f && Godot.Input.IsActionJustPressed(ActionNames.Jump)) Restart(tree);
             return;
         }
 
-        if (Godot.Input.IsActionJustPressed(GameActions.Pause) && !select) tree.Paused = !tree.Paused;
-        else if (tree.Paused && Godot.Input.IsActionJustPressed(GameActions.Restart)) Restart(tree);
+        if (Godot.Input.IsActionJustPressed(ActionNames.Pause) && !select) tree.Paused = !tree.Paused;
+        else if (tree.Paused && Godot.Input.IsActionJustPressed(ActionNames.Restart)) Restart(tree);
     }
 
     private static void Restart(SceneTree tree)

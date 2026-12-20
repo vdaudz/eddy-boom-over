@@ -35,4 +35,19 @@ public class ProjectContractTests
         var csproj = RepoFile("game", "EddyBoomOver.csproj");
         Assert.Contains("<TargetFramework>net10.0</TargetFramework>", csproj);
     }
+
+    [Fact]
+    public void PF01_Physics_interpolation_is_enabled()
+    {
+        var project = RepoFile("game", "project.godot");
+        Assert.Contains("common/physics_interpolation=true", project);
+    }
+
+    [Fact]
+    public void PF12_Physics_jitter_fix_is_disabled_with_interpolation()
+    {
+        // Godot : « physics_jitter_fix doit valoir 0 quand l'interpolation physique est active ».
+        var project = RepoFile("game", "project.godot");
+        Assert.Contains("common/physics_jitter_fix=0.0", project);
+    }
 }
