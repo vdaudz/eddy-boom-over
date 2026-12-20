@@ -18,7 +18,8 @@ namespace EddyBoomOver.Game.Dev;
 ///   --screenshots=DIR     scripted tour saving PNGs (docs, PR previews)
 ///   --fxshots=DIR         close-ups of characters and effects, frame by frame (spec 007)
 ///   --demo                scripted run through the level (use with --write-movie)
-///   --perfbench[=FILE]    demo run while sampling frame time, CPU and allocations (spec 011)
+///   --perfbench[=FILE]    demo run while sampling real frame time, slow motion, CPU and allocations (spec 011)
+///   --perfdiag            standing still, hides one layer at a time and reports frame time, GPU and draw calls (PF-16)
 /// </summary>
 public partial class DevDirector : Node
 {
@@ -44,6 +45,7 @@ public partial class DevDirector : Node
         else if (args.FirstOrDefault(a => a.StartsWith("--screenshots=")) is { } s) world.AddChild(new DevDirector(world, "screenshots", s.Split('=', 2)[1]));
         else if (args.FirstOrDefault(a => a.StartsWith("--fxshots=")) is { } fxs) world.AddChild(new DevDirector(world, "fxshots", fxs.Split('=', 2)[1]));
         else if (args.Contains("--demo")) world.AddChild(new DevDirector(world, "demo", ""));
+        else if (args.Contains("--perfdiag")) world.AddChild(new DevDirector(world, "perfdiag", ""));
         else if (args.FirstOrDefault(a => a.StartsWith("--perfbench")) is { } pb)
             world.AddChild(new DevDirector(world, "perfbench", pb.Contains('=') ? pb.Split('=', 2)[1] : ""));
     }
@@ -62,6 +64,7 @@ public partial class DevDirector : Node
                 case "fxshots": await FxShots(_arg); break;
                 case "demo": await Demo(); break;
                 case "perfbench": await PerfBench(_arg); break;
+                case "perfdiag": await PerfDiag(); break;
             }
         }
         catch (Exception e)
@@ -176,6 +179,7 @@ public partial class DevDirector : Node
         Check("PF-07 static backdrop layers baked once", baked.Count == 3 &&
             baked.All(v => v.RenderTargetUpdateMode is SubViewport.UpdateMode.Once or SubViewport.UpdateMode.Disabled), $"baked={baked.Count}");
 
+        CheckBakedDecorAndSprites();
         await CheckSmoothJumpAnimation();
 
         await HoldUntil(Move(1f), () => false, 0.5f);
@@ -235,6 +239,8 @@ public partial class DevDirector : Node
         Check("PF-05 node redrawn once on screen", chomperDraws > 0, $"draws={chomperDraws}");
         await Until(() => !_w.Lives.IsDead, 2f);
 
+        await CheckRedrawOncePerFrame();
+
         Teleport(l.Exit.X - 60f, l.Exit.Y);
         await Ticks60(5);
         Check("VS-10 exit completes level", _w.IsComplete);
@@ -242,6 +248,52 @@ public partial class DevDirector : Node
         GD.Print($"[selftest] {_checks - _failures.Count}/{_checks} passed");
         if (_failures.Count > 0) GD.PrintErr($"[selftest] FAILED: {string.Join(", ", _failures)}");
         GetTree().Quit(_failures.Count == 0 ? 0 : 1);
+    }
+
+    /// <summary>
+    /// PF-13: every static decor node is baked into tiles rendered once (collisions are covered by VS-02 / PM-*).
+    /// PF-14: pickups show one shared baked texture per kind.
+    /// </summary>
+    private void CheckBakedDecorAndSprites()
+    {
+        var baker = Render.StaticArtBaker.Current;
+        var level = _w.GetNode<Node2D>("Level");
+        int decor = level.GetChildren().Count(n => n is Render.IBakedArt);
+        Check("PF-13 static decor baked once into tiles", baker is not null && decor >= 15 && baker.BakedNodeCount == decor &&
+            baker.DecorTiles.Count > 0 && baker.DecorLayers.Count == 3 &&
+            baker.DecorTiles.All(v => v.RenderTargetUpdateMode is SubViewport.UpdateMode.Once or SubViewport.UpdateMode.Disabled),
+            $"nodes={baker?.BakedNodeCount}/{decor} tiles={baker?.DecorTiles.Count} planes={baker?.DecorLayers.Count} mb={(baker?.DecorBytes ?? 0) / (1024 * 1024)}");
+
+        var pickups = _w.Nodes.Pickups;
+        var kittens = pickups.Where(p => p.Kind == EddyBoomOver.Core.Level.PickupKind.GoldenKitten).Select(p => p.Sprite).Distinct().ToList();
+        Check("PF-14 pickups drawn from one shared texture per kind", pickups.Count > 0 && pickups.All(p => p.Sprite is not null) && kittens.Count == 1,
+            $"pickups={pickups.Count} kittenTextures={kittens.Count}");
+    }
+
+    /// <summary>
+    /// PF-18: with several physics ticks per rendered frame (240 Hz capped at 30 fps), an animated enemy on screen
+    /// rebuilds its drawing at most once per frame, not once per tick.
+    /// </summary>
+    private async Task CheckRedrawOncePerFrame()
+    {
+        await Alive();
+        Teleport(1640f, _w.Layout.RopeBridges[0].SurfaceY(1640f) - 4f, 1);
+        int hz = Engine.PhysicsTicksPerSecond, steps = Engine.MaxPhysicsStepsPerFrame, maxFps = Engine.MaxFps;
+        Engine.PhysicsTicksPerSecond = 240;
+        Engine.MaxPhysicsStepsPerFrame = 16;
+        Engine.MaxFps = 30;
+        int draws = 0;
+        void OnDraw() => draws++;
+        Octo.Draw += OnDraw;
+        ulong frame0 = Engine.GetProcessFrames(), tick0 = Engine.GetPhysicsFrames();
+        for (int i = 0; i < 10; i++) await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+        ulong frames = Engine.GetProcessFrames() - frame0, ticks = Engine.GetPhysicsFrames() - tick0;
+        Octo.Draw -= OnDraw;
+        Engine.PhysicsTicksPerSecond = hz;
+        Engine.MaxPhysicsStepsPerFrame = steps;
+        Engine.MaxFps = maxFps;
+        Check("PF-18 enemy redrawn at most once per frame", ticks > frames * 2 && draws > 0 && (ulong)draws <= frames + 1,
+            $"draws={draws} frames={frames} ticks={ticks}");
     }
 
     /// <summary>
@@ -447,19 +499,22 @@ public partial class DevDirector : Node
         await Ticks60(1);
     }
 
-    private async Task PerfBench(string file)
+    private async Task PerfBench(string arg)
     {
+        // "still" (standing at spawn: isolates rendering cost) or the demo route; "still,FILE" / "FILE" also writes the results.
+        bool still = arg.StartsWith("still");
+        string file = still ? (arg.Contains(',') ? arg.Split(',', 2)[1] : "") : arg;
         var probe = new PerfProbe();
         await Seconds(1.5f);
         GetTree().Root.AddChild(probe);
-        probe.Label = () => $"{P.Feet.X:0}";
+        probe.Label = () => string.Create(System.Globalization.CultureInfo.InvariantCulture, $"{P.Feet.X:0}");
         probe.Begin();
-        if (file.StartsWith("still")) await Seconds(6f); // standing at spawn: isolates rendering cost
+        if (still) await Seconds(6f);
         else await DemoRoute();
         probe.End();
         var summary = probe.Stats.Summary();
         GD.Print($"[perfbench] fx={EddyBoomOver.Game.Fx.FxSystem.Current?.Quality.Name} {summary}");
-        if (!string.IsNullOrEmpty(file) && !file.StartsWith("still"))
+        if (!string.IsNullOrEmpty(file))
         {
             System.IO.File.AppendAllText(file, $"fx={EddyBoomOver.Game.Fx.FxSystem.Current?.Quality.Name} {summary}\n");
             System.IO.File.WriteAllText(System.IO.Path.ChangeExtension(file, ".csv"), probe.Csv);
@@ -469,6 +524,61 @@ public partial class DevDirector : Node
         bool ok = probe.Stats.WithinAllocBudget;
         if (!ok) GD.PrintErr($"[perfbench] FAILED PF-06: {probe.Stats.AvgAllocBytes / 1024f:0.0} KB/frame > {FrameStats.AllocBudgetBytes / 1024} KB");
         GetTree().Quit(ok ? 0 : 1);
+    }
+
+    /// <summary>
+    /// PF-16: stands still and hides one layer at a time, reporting the real (wall-clock) frame time, the game time
+    /// actually simulated, render CPU / GPU time, draw calls and primitives. Shows where the frame budget goes.
+    /// </summary>
+    private async Task PerfDiag()
+    {
+        var vp = GetViewport().GetViewportRid();
+        RenderingServer.ViewportSetMeasureRenderTime(vp, true);
+        GD.Print($"[perfdiag] window={DisplayServer.WindowGetSize()} viewport={GetViewport().GetVisibleRect().Size} hz={Engine.PhysicsTicksPerSecond}");
+        var level = _w.GetNode<Node2D>("Level");
+        var baked = Render.StaticArtBaker.Current?.DecorLayers ?? [];
+        (string Name, Func<IEnumerable<CanvasItem>> Items)[] layers =
+        [
+            ("(rien)", () => []),
+            ("Fond", () => _w.GetNode<CanvasLayer>("Background").GetChildren().OfType<CanvasItem>()),
+            ("Décor précuit", () => baked),
+            ("Bassins", () => level.GetChildren().OfType<ToxicPitNode>()),
+            ("Ennemis", () => level.GetChildren().Where(n => n is BombCatNode or ChomperNode or OctopusNode or TntNode).OfType<CanvasItem>()),
+            ("Pickups", () => level.GetChildren().OfType<PickupNode>()),
+            ("Checkpoints", () => level.GetChildren().OfType<CheckpointNode>()),
+            ("Perso", () => [P]),
+            ("Effets", () => _w.GetChildren().OfType<EddyBoomOver.Game.Fx.FxSystem>()),
+            ("Atmosphère", () => _w.GetChildren().OfType<SwampAtmosphereLayer>().SelectMany(l => l.GetChildren().OfType<CanvasItem>())),
+            ("HUD", () => _w.GetChildren().OfType<EddyBoomOver.Game.UI.Hud>().SelectMany(l => l.GetChildren().OfType<CanvasItem>())),
+            ("TOUT", () => _w.GetChildren().OfType<CanvasItem>().Concat(_w.GetChildren().OfType<CanvasLayer>().SelectMany(l => l.GetChildren().OfType<CanvasItem>()))),
+        ];
+        await Seconds(2f);
+        foreach (var (name, items) in layers)
+        {
+            var list = items().ToList();
+            foreach (var c in list) c.Visible = false;
+            await Seconds(0.6f);
+            double game = 0, gpu = 0, rcpu = 0, calls = 0, prims = 0;
+            int n = 0;
+            ulong t0 = Time.GetTicksUsec();
+            while (Time.GetTicksUsec() - t0 < 2_000_000)
+            {
+                await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+                game += GetProcessDeltaTime() * 1000.0;
+                gpu += RenderingServer.ViewportGetMeasuredRenderTimeGpu(vp);
+                rcpu += RenderingServer.ViewportGetMeasuredRenderTimeCpu(vp);
+                calls += Performance.GetMonitor(Performance.Monitor.RenderTotalDrawCallsInFrame);
+                prims += Performance.GetMonitor(Performance.Monitor.RenderTotalPrimitivesInFrame);
+                n++;
+            }
+
+            double wall = (Time.GetTicksUsec() - t0) / 1000.0;
+            GD.Print(string.Create(System.Globalization.CultureInfo.InvariantCulture,
+                $"[perfdiag] masqué={name,-14} image={wall / n,6:0.0}ms fps={n * 1000.0 / wall,5:0.0} ralenti={Math.Max(0, 100 * (1 - game / wall)),4:0}% renderCPU={rcpu / n,5:0.0} GPU={gpu / n,5:0.0} drawcalls={calls / n,6:0} prims={prims / n,8:0}"));
+            foreach (var c in list) c.Visible = true;
+        }
+
+        GetTree().Quit(0);
     }
 
     private async Task Demo()

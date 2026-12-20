@@ -1,5 +1,6 @@
 using EddyBoomOver.Core.Level;
 using EddyBoomOver.Game.Actors;
+using EddyBoomOver.Game.Render;
 using Godot;
 
 namespace EddyBoomOver.Game.World;
@@ -22,6 +23,8 @@ public static class LevelBuilder
     public static LevelNodes Build(Node2D root, LevelLayout layout)
     {
         var nodes = new LevelNodes();
+        var baker = new StaticArtBaker();
+        root.AddChild(baker); // before the level: pickups ask it for their sprite in _Ready (PF-14)
         var level = new Node2D { Name = "Level" };
         root.AddChild(level);
 
@@ -84,6 +87,8 @@ public static class LevelBuilder
             level.AddChild(n);
         }
 
+        // PF-13: the static decor is rendered once into texture tiles instead of every frame.
+        baker.BakeDecor(level, level.GetChildren().Where(n => n is IBakedArt).Cast<CanvasItem>());
         return nodes;
     }
 }

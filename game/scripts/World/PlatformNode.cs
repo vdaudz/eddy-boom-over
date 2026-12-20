@@ -3,6 +3,7 @@ using EddyBoomOver.Core.Level;
 using EddyBoomOver.Core.World;
 using EddyBoomOver.Game.Render;
 using Godot;
+using Aabb = EddyBoomOver.Core.Geometry.Aabb;
 
 namespace EddyBoomOver.Game.World;
 
@@ -10,7 +11,7 @@ namespace EddyBoomOver.Game.World;
 /// Painterly 2.5D mossy stone cliff block (solid) or shaded wooden scaffold plank (one-way).
 /// Collision stays strictly flush at Y = 0 while the sandy walkway extends behind/in front for depth (spec 010).
 /// </summary>
-public partial class PlatformNode : StaticBody2D
+public partial class PlatformNode : StaticBody2D, IBakedArt
 {
     private PlatformDef _def;
     private float _legDepth;
@@ -34,6 +35,10 @@ public partial class PlatformNode : StaticBody2D
         node.ZIndex = def.IsOneWay ? 1 : 0;
         return node;
     }
+
+    /// <summary>PF-13: block, walkway caps, moss drips, hanging roots and scaffold legs, with a wide margin.</summary>
+    public void CollectArtRects(List<Aabb> into) =>
+        into.Add(new Aabb(Position.X - 160f, Position.Y - 200f, _def.Rect.Width + 320f, _def.Rect.Height + _legDepth + 420f));
 
     public override void _Ready()
     {

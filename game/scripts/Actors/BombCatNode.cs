@@ -1,4 +1,5 @@
 using EddyBoomOver.Core.Enemies;
+using EddyBoomOver.Core.Fx;
 using EddyBoomOver.Core.Level;
 using EddyBoomOver.Game.Fx;
 using EddyBoomOver.Game.Render;
@@ -22,6 +23,7 @@ public partial class BombCatNode : CharacterBody2D
     private float _happy;
     private float _fxClock;
     private float _heartClock;
+    private readonly RateEmitter _sparks = new(), _flames = new(), _smoke = new(), _trailSparks = new(), _dust = new();
     private float? _groundBelow;
 
     public BombCat Model { get; private set; } = null!;
@@ -98,7 +100,6 @@ public partial class BombCatNode : CharacterBody2D
         if (Model.State == BombCatState.Defused) _happy = MathF.Min(1f, _happy + dt * 3f);
         Model.SyncPosition(GlobalPosition.ToNumerics());
         EmitFx(dt);
-        OnScreen.RedrawIfVisible(this, CullBounds);
         return ev;
     }
 
@@ -149,7 +150,7 @@ public partial class BombCatNode : CharacterBody2D
             var tip = FuseTipLocal * new Vector2(Dir * swell, swell);
             if (m.State == BombCatState.Batted) tip = tip.Rotated(_spin);
             var world = GlobalPosition + BodyCenter + tip;
-            fx.FuseSparks(world, 1);
+            fx.FuseSparks(world, _sparks.Step(dt, fx.Rate(FxSystem.FuseSparksPerSecond)));
             fx.Glow(world, 52f + 10f * MathF.Sin(_time * 40f), Palette.SparkHot with { A = 0.78f });
             fx.Glow(GlobalPosition + BodyCenter, 70f + 60f * Urgency, Palette.TntRed with { A = 0.18f + 0.4f * Urgency });
 
@@ -159,10 +160,18 @@ public partial class BombCatNode : CharacterBody2D
                 if (m.State != BombCatState.Batted) fx.Sweat(GlobalPosition + BodyCenter + new Vector2(-Dir * 8f, -28f), -Dir);
             }
 
-            if (m.State == BombCatState.Batted) fx.FireTrail(GlobalPosition + BodyCenter, Velocity);
+            if (m.State == BombCatState.Batted)
+                fx.FireTrail(GlobalPosition + BodyCenter, Velocity,
+                    _flames.Step(dt, fx.Rate(FxSystem.TrailFlamesPerSecond)),
+                    _smoke.Step(dt, FxSystem.TrailSmokePerSecond),
+                    _trailSparks.Step(dt, fx.Rate(FxSystem.TrailSparksPerSecond)));
 
-            if (m.State == BombCatState.FuseLit && IsOnFloor() && MathF.Sin(_time * 14f) is > -0.25f and < 0.25f)
-                fx.Dust(GlobalPosition, 1, -Dir, 0.6f);
+            // Paw dust while running with a lit fuse: ~9 puffs per second (formerly a per-tick sine window).
+            if (m.State == BombCatState.FuseLit && IsOnFloor())
+            {
+                int puffs = _dust.Step(dt, 9f);
+                if (puffs > 0) fx.Dust(GlobalPosition, puffs, -Dir, 0.6f);
+            }
         }
         else if (m.State == BombCatState.Defused)
         {
@@ -174,6 +183,10 @@ public partial class BombCatNode : CharacterBody2D
             }
         }
     }
+
+    /// <summary>Redraw at most once per rendered frame (spec 011, PF-18): a redraw queued from a physics tick runs at the end of
+    /// that tick, so a slow frame catching up 4 ticks used to rebuild the drawing 4 times.</summary>
+    public override void _Process(double delta) => OnScreen.RedrawIfVisible(this, CullBounds);
 
     public override void _Draw()
     {

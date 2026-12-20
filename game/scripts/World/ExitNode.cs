@@ -1,12 +1,16 @@
 using EddyBoomOver.Game.Render;
 using Godot;
+using Aabb = EddyBoomOver.Core.Geometry.Aabb;
 
 namespace EddyBoomOver.Game.World;
 
 /// <summary>Stone-arched cave mouth with mossy overhang + weathered wooden "EXIT ->" sign (spec 008).</summary>
-public partial class ExitNode : Node2D
+public partial class ExitNode : Node2D, IBakedArt
 {
     public static ExitNode Create(Vector2 feet) => new() { Position = feet, Name = "Exit", ZIndex = 0 };
+
+    /// <summary>PF-13: stone arch, moss drapes and the EXIT sign, with a wide margin.</summary>
+    public void CollectArtRects(List<Aabb> into) => into.Add(new Aabb(Position.X - 280f, Position.Y - 420f, 600f, 500f));
 
     public override void _Draw()
     {

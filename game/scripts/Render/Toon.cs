@@ -99,7 +99,53 @@ public static class Toon
         loop[^1] = points[0];
         c.SpanPolyline(loop, color, width, true);
         // Round joints so thick ink never shows gaps at corners.
-        foreach (var p in points) c.DrawCircle(p, width * 0.5f, color);
+        JointDiscs(c, points, width * 0.5f, color);
+    }
+
+    private const int JointSegments = 10;
+    private static readonly Vector2[] JointUnit = Enumerable.Range(0, JointSegments)
+        .Select(i => Vector2.FromAngle(Mathf.Tau * i / JointSegments)).ToArray();
+    private static readonly Dictionary<int, (int[] Indices, Vector2[] Points)> JointBuffers = new();
+    private static readonly Color[] JointColor = new Color[1];
+
+    /// <summary>
+    /// One small disc per point, all in a single triangle list: one draw call instead of one per joint (spec 011, PF-18).
+    /// Joints are 1–3 px wide, where a 10-gon cannot be told from a circle. Buffers are cached per point count.
+    /// </summary>
+    public static void JointDiscs(CanvasItem c, ReadOnlySpan<Vector2> points, float radius, Color color)
+    {
+        int m = points.Length;
+        if (m == 0 || radius <= 0f) return;
+        const int stride = JointSegments + 1;
+        if (!JointBuffers.TryGetValue(m, out var buf))
+        {
+            var idx = new int[m * JointSegments * 3];
+            for (int d = 0, o = 0; d < m; d++)
+            {
+                int b = d * stride;
+                for (int s = 0; s < JointSegments; s++)
+                {
+                    idx[o++] = b;
+                    idx[o++] = b + 1 + s;
+                    idx[o++] = b + 1 + (s + 1) % JointSegments;
+                }
+            }
+
+            buf = (idx, new Vector2[m * stride]);
+            JointBuffers[m] = buf;
+        }
+
+        var pts = buf.Points;
+        for (int d = 0; d < m; d++)
+        {
+            int b = d * stride;
+            var p = points[d];
+            pts[b] = p;
+            for (int s = 0; s < JointSegments; s++) pts[b + 1 + s] = p + JointUnit[s] * radius;
+        }
+
+        JointColor[0] = color;
+        RenderingServer.CanvasItemAddTriangleArray(c.GetCanvasItem(), buf.Indices, pts, JointColor);
     }
 
     public static void Rect(CanvasItem c, Rect2 r, Color fill, float outline = Outline)
@@ -210,6 +256,25 @@ public static class Toon
     /// Ellipse with volume: flat fill + shadow crescent on the side away from the light + soft highlight,
     /// then the ink outline. <paramref name="lightX"/> is the horizontal light direction (-1 left, +1 right); light comes from above.
     /// </summary>
+    // ShadedEllipse crescent buffers (main thread only; the server copies them on submit).
+    private static readonly Vector2[] CrescentPoints = new Vector2[28];
+    private static readonly Color[] CrescentColor = new Color[1];
+    private static readonly int[] CrescentIndices = QuadStripIndices(14);
+
+    /// <summary>Triangles of a strip laid out as side A forward [0..n) then side B backward [n..2n): quad i = (i, i+1, j-1, j), j = 2n-1-i.</summary>
+    private static int[] QuadStripIndices(int n)
+    {
+        var idx = new int[(n - 1) * 6];
+        for (int i = 0, o = 0; i < n - 1; i++)
+        {
+            int j = n * 2 - 1 - i;
+            idx[o++] = i; idx[o++] = i + 1; idx[o++] = j - 1;
+            idx[o++] = i; idx[o++] = j - 1; idx[o++] = j;
+        }
+
+        return idx;
+    }
+
     public static void ShadedEllipse(CanvasItem c, Vector2 center, Vector2 radii, Color fill, float outline = Outline,
         float rotation = 0f, float lightX = -1f, float shade = 0.2f)
     {
@@ -220,7 +285,7 @@ public static class Toon
         // Crescent: arc centered opposite to the light, thickness tapering to 0 at both ends.
         const int n = 14;
         float mid = MathF.Atan2(1f, -lightX);
-        Span<Vector2> crescent = stackalloc Vector2[n * 2];
+        var crescent = CrescentPoints;
         for (int i = 0; i < n; i++)
         {
             float k = i / (float)(n - 1);
@@ -231,11 +296,9 @@ public static class Toon
             crescent[n * 2 - 1 - i] = center + (dir * (1f - thick)).Rotated(rotation);
         }
 
-        for (int i = 0; i < n - 1; i++)
-        {
-            int j = n * 2 - 1 - i;
-            c.SpanColoredPolygon([crescent[i], crescent[i + 1], crescent[j - 1], crescent[j]], fill.Darkened(shade));
-        }
+        // The same 13 quads as before, submitted as one triangle list: 1 draw call instead of 13 (spec 011, PF-18).
+        CrescentColor[0] = fill.Darkened(shade);
+        RenderingServer.CanvasItemAddTriangleArray(c.GetCanvasItem(), CrescentIndices, crescent, CrescentColor);
 
         var hl = center + new Vector2(lightX * radii.X * 0.4f, -radii.Y * 0.45f).Rotated(rotation);
         Span<Vector2> hlPts = stackalloc Vector2[12];

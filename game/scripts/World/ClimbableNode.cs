@@ -1,16 +1,21 @@
 using EddyBoomOver.Core.Level;
 using EddyBoomOver.Game.Render;
 using Godot;
+using Aabb = EddyBoomOver.Core.Geometry.Aabb;
 
 namespace EddyBoomOver.Game.World;
 
 /// <summary>Ladder or climbing rope with fine BD ink, lashings, braided texture, and pulley (spec 010).</summary>
-public partial class ClimbableNode : Node2D
+public partial class ClimbableNode : Node2D, IBakedArt
 {
     private ClimbableDef _def;
 
     public static ClimbableNode Create(ClimbableDef def) =>
         new() { _def = def, Name = def.Kind.ToString(), ZIndex = 1, Position = new Vector2(def.Rect.X, def.Rect.Y) };
+
+    /// <summary>PF-13: ladder or rope with its lashings and pulley, with a wide margin.</summary>
+    public void CollectArtRects(List<Aabb> into) =>
+        into.Add(new Aabb(Position.X - 140f, Position.Y - 160f, _def.Rect.Width + 280f, _def.Rect.Height + 320f));
 
     public override void _Ready() => Material = ProceduralMaterials.Wood();
 

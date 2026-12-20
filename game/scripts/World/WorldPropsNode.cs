@@ -2,6 +2,7 @@ using EddyBoomOver.Core.Level;
 using EddyBoomOver.Core.World;
 using EddyBoomOver.Game.Render;
 using Godot;
+using Aabb = EddyBoomOver.Core.Geometry.Aabb;
 
 namespace EddyBoomOver.Game.World;
 
@@ -10,7 +11,7 @@ namespace EddyBoomOver.Game.World;
 /// twisting tapered branches, twigs, serrated leaf tuft sprays, wispy Spanish moss,
 /// and a dramatic swamp tree rooted directly in the toxic pit on the right of the bridge (spec 010).
 /// </summary>
-public partial class WorldPropsNode : Node2D
+public partial class WorldPropsNode : Node2D, IBakedArt
 {
     private readonly record struct HeroTree(Vector2 Base, float Height, float Spread, int Facing, int Seed, bool SubmergedRoots);
 
@@ -45,6 +46,19 @@ public partial class WorldPropsNode : Node2D
     }
 
     public override void _Ready() => Material = ProceduralMaterials.Foliage();
+
+    /// <summary>PF-13: each hero tree (canopy, moss, sprawling or submerged roots) and shrub, with a wide margin.</summary>
+    public void CollectArtRects(List<Aabb> into)
+    {
+        foreach (var t in _trees)
+        {
+            float half = t.Spread * 1.8f + 260f;
+            float top = t.Height * 1.5f + 220f;
+            into.Add(new Aabb(t.Base.X - half, t.Base.Y - top, half * 2f, top + (t.SubmergedRoots ? 320f : 200f)));
+        }
+
+        foreach (var (b, _) in _shrubs) into.Add(new Aabb(b.X - 140f, b.Y - 180f, 280f, 240f));
+    }
 
     private void PlaceTreeIfSupported(LevelLayout layout, float x, float expectedY, float height, float spread, int facing, int seed)
     {

@@ -307,27 +307,38 @@ public partial class FxSystem : Node2D
                 i % 3 == 0 ? debris.Darkened(0.3f) : debris, gravity: 1900f, drag: 0.3f, spin: R(-14f, 14f));
     }
 
-    /// <summary>Flame streak + smoke left behind a batted Chat-Bombe.</summary>
-    public void FireTrail(Vector2 at, Vector2 velocity)
+    // Continuous emitters run at a rate, not "N per tick" (spec 011, PF-15): same look at any physics tick rate.
+    // Values match the former per-tick emission at 60 Hz.
+    public const float FuseSparksPerSecond = 60f;
+    public const float TrailFlamesPerSecond = 120f;
+    public const float TrailSmokePerSecond = 30f;
+    public const float TrailSparksPerSecond = 24f;
+
+    /// <summary>A continuous rate scaled by the effect budget (VP-07).</summary>
+    public float Rate(float perSecond) => perSecond * Quality.EmitScale;
+
+    /// <summary>Flame streak + smoke left behind a batted Chat-Bombe. Counts come from the caller's <c>RateEmitter</c>s.</summary>
+    public void FireTrail(Vector2 at, Vector2 velocity, int flames, int smoke, int sparks)
     {
         var back = -velocity.Normalized();
-        for (int i = Quality.Scale(2); i > 0; i--)
+        for (int i = flames; i > 0; i--)
             Emit(FxKind.Flame, at + back * R(8f, 26f) + new Vector2(R(-6f, 6f), R(-6f, 6f)), back * R(40f, 160f) + new Vector2(0f, -R(10f, 50f)),
                 R(0.22f, 0.4f), R(11f, 16f), 2f, Palette.Fire, drag: 2f);
-        if (_rng.Randf() < 0.5f)
+        for (int i = smoke; i > 0; i--)
         {
             float s = R(9f, 14f);
             Emit(FxKind.Smoke, at + back * 30f, back * R(20f, 60f) + new Vector2(0f, -R(20f, 50f)), R(0.8f, 1.3f), s, s * 2.1f,
                 Palette.Smoke with { A = 0.75f }, gravity: -30f, drag: 1.5f);
         }
 
-        if (_rng.Randf() < 0.4f * Quality.EmitScale)
+        for (int i = sparks; i > 0; i--)
             Emit(FxKind.Spark, at, back.Rotated(R(-0.8f, 0.8f)) * R(150f, 400f), R(0.2f, 0.4f), 4f, 0f, Palette.Spark, gravity: 700f);
     }
 
-    public void FuseSparks(Vector2 at, int count = 1)
+    /// <summary>Fuse sparks; <paramref name="count"/> is already budgeted (from a <c>RateEmitter</c> fed with <see cref="Rate"/>).</summary>
+    public void FuseSparks(Vector2 at, int count)
     {
-        for (int i = Quality.Scale(count); i > 0; i--)
+        for (int i = count; i > 0; i--)
             Emit(FxKind.Spark, at, Dir(-Mathf.Pi / 2f, 1.5f) * R(120f, 360f), R(0.16f, 0.36f), R(3f, 4.5f), 0f,
                 _rng.Randf() < 0.5f ? Palette.Spark : Palette.SparkHot, gravity: 950f);
     }

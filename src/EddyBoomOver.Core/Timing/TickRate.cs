@@ -3,12 +3,13 @@ using EddyBoomOver.Core.Fx;
 namespace EddyBoomOver.Core.Timing;
 
 /// <summary>
-/// Physics tick rate (spec 011, PF-11). 120 Hz on PC halves the input-to-screen latency added by
-/// physics interpolation and doubles the animation rate on fast screens; 60 Hz keeps the Pi's CPU budget.
+/// Physics tick rate (spec 011, PF-11 then PF-17). 60 Hz everywhere: the 120 Hz PC rate doubled the physics
+/// cost and every per-tick effect for a latency gain that only matters once rendering keeps up.
+/// <c>--physics-hz=N</c> still forces another rate.
 /// </summary>
 public static class TickRate
 {
-    public const int Pc = 120;
+    public const int Pc = 60;
     public const int Pi = 60;
     public const int Min = 30;
     public const int Max = 240;
@@ -16,7 +17,7 @@ public static class TickRate
     /// <summary>Longest stretch of simulated time caught up in one rendered frame (s).</summary>
     public const float CatchUpSeconds = 1f / 15f;
 
-    /// <summary><c>--physics-hz=N</c> (30..240) wins; otherwise Low effects (Pi) run at 60 Hz, High at 120 Hz.</summary>
+    /// <summary><c>--physics-hz=N</c> (30..240) wins; otherwise 60 Hz (PF-17).</summary>
     public static int Select(IEnumerable<string> userArgs, FxQuality quality)
     {
         foreach (var a in userArgs)

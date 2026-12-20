@@ -58,8 +58,11 @@ public partial class OctopusNode : Node2D
             }
         }
 
-        OnScreen.RedrawIfVisible(this, CullBounds);
     }
+
+    /// <summary>Redraw at most once per rendered frame (spec 011, PF-18): a redraw queued from a physics tick runs at the end of
+    /// that tick, so a slow frame catching up 4 ticks used to rebuild the drawing 4 times.</summary>
+    public override void _Process(double delta) => OnScreen.RedrawIfVisible(this, CullBounds);
 
     public override void _Draw()
     {

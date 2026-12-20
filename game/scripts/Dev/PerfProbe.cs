@@ -5,19 +5,19 @@ using Godot;
 namespace EddyBoomOver.Game.Dev;
 
 /// <summary>
-/// Samples every frame (spec 011, PF-03): real frame time, main-thread CPU time of the game loop and
+/// Samples every frame (spec 011, PF-03, PF-16): wall-clock frame time, simulated game time, main-thread CPU time of the game loop and
 /// managed allocations / GC collections. CPU is timed from the first physics step of the frame to the end
 /// of the deferred-call flush that runs the <c>_Draw</c> callbacks (rendering itself excluded).
 /// </summary>
 public partial class PerfProbe : Node
 {
     public FrameStats Stats { get; } = new();
-    private readonly System.Text.StringBuilder _csv = new("frame_ms,physics_ms,process_ms,render_ms,alloc_bytes,gc_total,label,ticks\n");
+    private readonly System.Text.StringBuilder _csv = new("draw_calls,wall_ms,game_ms,physics_ms,process_ms,render_ms,alloc_bytes,gc_total,label,ticks\n");
     private readonly Stopwatch _clock = Stopwatch.StartNew();
     private long _lastAlloc;
     private int _g0, _g1, _g2;
     private bool _started;
-    private double _physStart = -1, _procStart = -1, _physMs, _frameMs, _drawStart, _renderMs;
+    private double _physStart = -1, _procStart = -1, _physMs, _frameMs, _wallMs, _lastProc = -1, _drawStart, _renderMs;
 
     private readonly Callable _endOfFrame;
 
@@ -45,6 +45,9 @@ public partial class PerfProbe : Node
         GetTree().ProcessFrame += () =>
         {
             _procStart = Now;
+            // PF-16: real frame time; Godot's delta is capped by the catch-up budget and hides the slow motion.
+            _wallMs = _lastProc >= 0 ? _procStart - _lastProc : 0;
+            _lastProc = _procStart;
             _physMs = _physStart >= 0 ? _procStart - _physStart : 0;
             _physStart = -1;
         };
@@ -77,10 +80,11 @@ public partial class PerfProbe : Node
     private void EndOfFrame()
     {
         if (!_started) return;
+        if (_wallMs <= 0) return; // first frame after attaching: no previous frame to time against
         double procMs = Now - _procStart;
         long alloc = GC.GetAllocatedBytesForCurrentThread();
-        Stats.Add((float)_frameMs, (float)(_physMs + procMs), alloc - _lastAlloc, (float)_renderMs);
-        _csv.Append($"{_frameMs:0.000},{_physMs:0.000},{procMs:0.000},{_renderMs:0.000},{alloc - _lastAlloc},{GC.CollectionCount(0)},{Label?.Invoke()},{_ticks}\n");
+        Stats.Add((float)_wallMs, (float)(_physMs + procMs), alloc - _lastAlloc, (float)_renderMs, (float)_frameMs);
+        _csv.Append(System.Globalization.CultureInfo.InvariantCulture, $"{Performance.GetMonitor(Performance.Monitor.RenderTotalDrawCallsInFrame)},{_wallMs:0.000},{_frameMs:0.000},{_physMs:0.000},{procMs:0.000},{_renderMs:0.000},{alloc - _lastAlloc},{GC.CollectionCount(0)},{Label?.Invoke()},{_ticks}\n");
         _ticks = 0;
         _lastAlloc = GC.GetAllocatedBytesForCurrentThread(); // the probe's own CSV line is not the game's
     }

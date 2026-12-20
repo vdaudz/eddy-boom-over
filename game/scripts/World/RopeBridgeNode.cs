@@ -1,11 +1,12 @@
 using EddyBoomOver.Core.Level;
 using EddyBoomOver.Game.Render;
 using Godot;
+using Aabb = EddyBoomOver.Core.Geometry.Aabb;
 
 namespace EddyBoomOver.Game.World;
 
 /// <summary>Sagging 3/4-perspective rope bridge with shaded wooden planks and fine ink (spec 010).</summary>
-public partial class RopeBridgeNode : StaticBody2D
+public partial class RopeBridgeNode : StaticBody2D, IBakedArt
 {
     private const int Segments = 28;
     private RopeBridgeDef _def;
@@ -30,6 +31,10 @@ public partial class RopeBridgeNode : StaticBody2D
         });
         return node;
     }
+
+    /// <summary>PF-13: ropes, rails and planks along the sagging span, with a wide margin.</summary>
+    public void CollectArtRects(List<Aabb> into) =>
+        into.Add(new Aabb(_def.StartX - 140f, _def.Y - 240f, _def.EndX - _def.StartX + 280f, MathF.Abs(_def.Sag) + 520f));
 
     public override void _Ready() => Material = ProceduralMaterials.Wood();
 

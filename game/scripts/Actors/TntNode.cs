@@ -1,4 +1,5 @@
 using EddyBoomOver.Core.Enemies;
+using EddyBoomOver.Core.Fx;
 using EddyBoomOver.Game.Fx;
 using EddyBoomOver.Game.Render;
 using Godot;
@@ -12,6 +13,7 @@ public partial class TntNode : Node2D
     public static readonly Rect2 CullBounds = new Rect2(-90f, -150f, 180f, 170f);
 
     private float _time;
+    private readonly RateEmitter _sparks = new();
 
     public TntCrate Model { get; private set; } = null!;
     public int Id { get; private set; }
@@ -32,13 +34,18 @@ public partial class TntNode : Node2D
         Model.Update(dt);
         if (Model.State == TntState.Exploded) Visible = false;
         if (Model.State != TntState.Primed) return;
-        OnScreen.RedrawIfVisible(this, CullBounds);
         if (FxSystem.Current is not { } fx) return;
         float s = TntCrate.Size.X;
         var tip = GlobalPosition + new Vector2(-s / 2f + s * 0.7f, -s - 16f);
-        fx.FuseSparks(tip, 1);
+        fx.FuseSparks(tip, _sparks.Step(dt, fx.Rate(FxSystem.FuseSparksPerSecond)));
         fx.Glow(tip, 50f + 10f * MathF.Sin(_time * 40f), Palette.SparkHot with { A = 0.75f });
         fx.Glow(GlobalPosition + new Vector2(0f, -s / 2f), s * 1.6f, Palette.TntRed with { A = 0.35f + 0.25f * MathF.Sin(_time * 24f) });
+    }
+
+    /// <summary>Redraw at most once per rendered frame (spec 011, PF-18), and only while the fuse burns.</summary>
+    public override void _Process(double delta)
+    {
+        if (Model.State == TntState.Primed) OnScreen.RedrawIfVisible(this, CullBounds);
     }
 
     public override void _Draw()
