@@ -17,6 +17,7 @@ public partial class ComicText : Node2D
         => new()
         {
             Position = at, _text = text, _color = color, _size = size, _life = life, ZIndex = 2, Name = "ComicText",
+            PhysicsInterpolationMode = PhysicsInterpolationModeEnum.Off,
             _tilt = -0.14f + 0.2f * Toon.Hash((int)at.X, text.Length),
         };
 

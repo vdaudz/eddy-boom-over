@@ -9,7 +9,6 @@ namespace EddyBoomOver.Game.UI;
 public partial class Hud : CanvasLayer
 {
     private readonly GameWorld _world;
-    private HudView _view = null!;
 
     public Hud(GameWorld world)
     {
@@ -19,20 +18,40 @@ public partial class Hud : CanvasLayer
         ProcessMode = ProcessModeEnum.Always;
     }
 
+    /// <summary>The static panel (PF-09): redrawn only when one of its values changes.</summary>
+    internal Control StaticPanel { get; private set; } = null!;
+
     public override void _Ready()
     {
-        _view = new HudView(_world);
-        AddChild(_view);
+        StaticPanel = new HudView(_world, isStatic: true) { Name = "Static" };
+        AddChild(StaticPanel);
+        AddChild(new HudView(_world, isStatic: false) { Name = "Dynamic" });
     }
 
+    /// <summary>Everything the static panel shows: when it is unchanged the panel is not redrawn (spec 011, PF-09).</summary>
+    private readonly record struct StaticKey(
+        int Lives, int MaxLives, int Defused, int Cats, int Kittens, int KittensTotal,
+        int Tacos, int TacosTotal, int Kits, int Score, int BestPx, Vector2 Size);
+
+    /// <summary>
+    /// Two layers: the static panel (lives, counters, score, progress track) is rebuilt only when a value changes;
+    /// the dynamic layer (pulsing progress dot, banners, gags, pause, level complete) is cheap and redrawn every frame.
+    /// </summary>
     private partial class HudView : Control
     {
-        private readonly GameWorld _w;
-        private float _time;
+        private const float ProgressWidth = 360f;
 
-        public HudView(GameWorld w)
+        private readonly GameWorld _w;
+        private readonly bool _static;
+        private float _time;
+        private StaticKey? _drawnKey;
+        private string? _levelTitle;
+        private StyleBoxFlat? _barStyle;
+
+        public HudView(GameWorld w, bool isStatic)
         {
             _w = w;
+            _static = isStatic;
             MouseFilter = MouseFilterEnum.Ignore;
             ProcessMode = ProcessModeEnum.Always;
         }
@@ -42,12 +61,37 @@ public partial class Hud : CanvasLayer
         public override void _Process(double delta)
         {
             _time += (float)delta;
+            if (!_static)
+            {
+                QueueRedraw();
+                return;
+            }
+
+            var key = CurrentKey();
+            if (key == _drawnKey) return;
+            _drawnKey = key;
             QueueRedraw();
         }
+
+        private StaticKey CurrentKey()
+        {
+            var t = _w.Tally;
+            return new StaticKey(_w.Lives.Lives, _w.Lives.MaxLives, t.Defused, t.BombCatsTotal, t.GoldenKittens, t.GoldenKittensTotal,
+                t.Tacocats, t.TacocatsTotal, t.DefuseKits, t.Score, (int)MathF.Round(_w.Progress.Best * ProgressWidth), GetViewportRect().Size);
+        }
+
+        private Vector2 ProgressAt(Vector2 size) => new(size.X - 540f, 52f);
 
         public override void _Draw()
         {
             var size = GetViewportRect().Size;
+            if (!_static)
+            {
+                DrawProgressDot(ProgressAt(size), ProgressWidth);
+                DrawOverlays(size);
+                return;
+            }
+
             DrawLives(new Vector2(36f, 30f));
             var t = _w.Tally;
             string defuseText = HudFormatter.Defuse(t.Defused, t.BombCatsTotal);
@@ -66,8 +110,7 @@ public partial class Hud : CanvasLayer
             // Top-center: score only (level name appears in the intro banner).
             Toon.Text(this, new Vector2(size.X / 2f, 54f), HudFormatter.Score(t.Score), 30, Palette.Spark, 6, HorizontalAlignment.Center, 360f);
 
-            DrawProgress(new Vector2(size.X - 540f, 52f), 360f);
-            DrawOverlays(size);
+            DrawProgress(ProgressAt(size), ProgressWidth);
         }
 
         private void DrawLives(Vector2 at)
@@ -80,12 +123,12 @@ public partial class Hud : CanvasLayer
         private void CatHead(Vector2 c, float r, Color fill)
         {
             // Outer ears + darker inner triangles.
-            Vector2[] leftEar = [c + new Vector2(-r * 0.96f, -r * 0.16f), c + new Vector2(-r * 0.8f, -r * 1.28f), c + new Vector2(-r * 0.2f, -r * 0.72f)];
-            Vector2[] rightEar = [c + new Vector2(r * 0.96f, -r * 0.16f), c + new Vector2(r * 0.8f, -r * 1.28f), c + new Vector2(r * 0.2f, -r * 0.72f)];
+            ReadOnlySpan<Vector2> leftEar = [c + new Vector2(-r * 0.96f, -r * 0.16f), c + new Vector2(-r * 0.8f, -r * 1.28f), c + new Vector2(-r * 0.2f, -r * 0.72f)];
+            ReadOnlySpan<Vector2> rightEar = [c + new Vector2(r * 0.96f, -r * 0.16f), c + new Vector2(r * 0.8f, -r * 1.28f), c + new Vector2(r * 0.2f, -r * 0.72f)];
             Toon.Poly(this, leftEar, fill, 2.4f);
             Toon.Poly(this, rightEar, fill, 2.4f);
-            DrawColoredPolygon([c + new Vector2(-r * 0.74f, -r * 0.42f), c + new Vector2(-r * 0.71f, -r * 0.98f), c + new Vector2(-r * 0.34f, -r * 0.68f)], fill.Darkened(0.35f));
-            DrawColoredPolygon([c + new Vector2(r * 0.74f, -r * 0.42f), c + new Vector2(r * 0.71f, -r * 0.98f), c + new Vector2(r * 0.34f, -r * 0.68f)], fill.Darkened(0.35f));
+            this.SpanColoredPolygon([c + new Vector2(-r * 0.74f, -r * 0.42f), c + new Vector2(-r * 0.71f, -r * 0.98f), c + new Vector2(-r * 0.34f, -r * 0.68f)], fill.Darkened(0.35f));
+            this.SpanColoredPolygon([c + new Vector2(r * 0.74f, -r * 0.42f), c + new Vector2(r * 0.71f, -r * 0.98f), c + new Vector2(r * 0.34f, -r * 0.68f)], fill.Darkened(0.35f));
 
             // Volumetric shaded head.
             Toon.ShadedEllipse(this, c, new Vector2(r, r * 0.84f), fill, 2.6f, shade: 0.26f);
@@ -120,14 +163,14 @@ public partial class Hud : CanvasLayer
 
         private void TacoIcon(Vector2 c)
         {
-            var shell = new List<Vector2>();
+            Span<Vector2> shell = stackalloc Vector2[13];
             for (int i = 0; i <= 12; i++)
             {
                 float a = Mathf.Pi * i / 12f;
-                shell.Add(c + new Vector2(-Mathf.Cos(a) * 20f, 8f - Mathf.Sin(a) * 20f));
+                shell[i] = c + new Vector2(-Mathf.Cos(a) * 20f, 8f - Mathf.Sin(a) * 20f);
             }
 
-            Toon.Poly(this, shell.ToArray(), Palette.Taco, 2.2f);
+            Toon.Poly(this, shell, Palette.Taco, 2.2f);
             DrawCircle(c + new Vector2(-10f, -2f), 2f, Palette.GoldDark with { A = 0.6f });
             DrawCircle(c + new Vector2(8f, -5f), 2.2f, Palette.GoldDark with { A = 0.6f });
             DrawLine(c + new Vector2(-18f, 8f), c + new Vector2(18f, 8f), Palette.Lettuce, 4.5f);
@@ -163,14 +206,18 @@ public partial class Hud : CanvasLayer
             Toon.Stroke(this, a, b, 6.5f, Palette.White, 2.2f);
             Toon.Poly(this, [b + new Vector2(-2f, -14f), b + new Vector2(22f, 0f), b + new Vector2(-2f, 14f)], Palette.White, 2.2f);
 
-            var dot = a.Lerp(b, _w.Progress.Current);
             var bestDot = a.Lerp(b, _w.Progress.Best);
             Toon.Circle(this, bestDot, 7.5f, Palette.Smoke, 1.8f);
+
+            Toon.Text(this, b + new Vector2(34f, 13f), "EXIT", 34, Palette.White, 6, HorizontalAlignment.Left);
+        }
+
+        private void DrawProgressDot(Vector2 at, float width)
+        {
+            var dot = (at + new Vector2(34f, 0f)).Lerp(at + new Vector2(width, 0f), _w.Progress.Current);
             Toon.Glow(this, dot, 24f, Palette.Gold with { A = 0.45f + 0.15f * MathF.Sin(_time * 4f) });
             Toon.ShadedEllipse(this, dot, new Vector2(11.5f, 11.5f), Palette.Gold, 2.2f, shade: 0.22f);
             Toon.Glint(this, dot + new Vector2(-4f, -4f), dot + new Vector2(-1f, -6f), 2f);
-
-            Toon.Text(this, b + new Vector2(34f, 13f), "EXIT", 34, Palette.White, 6, HorizontalAlignment.Left);
         }
 
         private void DrawOverlays(Vector2 size)
@@ -182,7 +229,7 @@ public partial class Hud : CanvasLayer
             {
                 float a = Mathf.Clamp(3.2f - age, 0f, 1f);
                 Toon.Text(this, center + new Vector2(0f, -250f), "1-1", 52, Palette.Gold with { A = a }, 9);
-                Toon.Text(this, center + new Vector2(0f, -180f), _w.Layout.Name.ToUpperInvariant(), 72, Palette.White with { A = a }, 12, HorizontalAlignment.Center, 1600f);
+                Toon.Text(this, center + new Vector2(0f, -180f), _levelTitle ??= _w.Layout.Name.ToUpperInvariant(), 72, Palette.White with { A = a }, 12, HorizontalAlignment.Center, 1600f);
             }
 
             if (age < 9f && !_w.IsComplete)
@@ -190,10 +237,8 @@ public partial class Hud : CanvasLayer
                 float a = Mathf.Clamp(9f - age, 0f, 1f);
                 float barW = MathF.Min(size.X - 120f, 1340f);
                 var barRect = new Rect2(center.X - barW / 2f, size.Y - 68f, barW, 44f);
-                var barStyle = new StyleBoxFlat
+                var barStyle = _barStyle ??= new StyleBoxFlat
                 {
-                    BgColor = new Color(0.08f, 0.11f, 0.08f, 0.56f * a),
-                    BorderColor = new Color(0.95f, 0.90f, 0.78f, 0.22f * a),
                     BorderWidthBottom = 1,
                     BorderWidthTop = 1,
                     BorderWidthLeft = 1,
@@ -203,6 +248,8 @@ public partial class Hud : CanvasLayer
                     CornerRadiusBottomLeft = 16,
                     CornerRadiusBottomRight = 16,
                 };
+                barStyle.BgColor = new Color(0.08f, 0.11f, 0.08f, 0.56f * a);
+                barStyle.BorderColor = new Color(0.95f, 0.90f, 0.78f, 0.22f * a);
                 DrawStyleBox(barStyle, barRect);
                 Toon.Text(this, new Vector2(center.X, size.Y - 38f),
                     "Courir : stick/croix · Sauter (x2) : A / Espace · Batte : X / J · Désamorcer : B / K · Pause : Start / Échap",
@@ -243,7 +290,7 @@ public partial class Hud : CanvasLayer
             DrawRect(new Rect2(r.Position + new Vector2(14f, 14f), r.Size - new Vector2(28f, 28f)), Palette.Gold with { A = 0.85f }, false, 3f);
 
             // Corner brass rivets.
-            Vector2[] rivets =
+            ReadOnlySpan<Vector2> rivets =
             [
                 r.Position + new Vector2(-4f, -4f),
                 new(r.End.X + 4f, r.Position.Y - 4f),

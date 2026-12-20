@@ -70,8 +70,8 @@ public partial class WorldPropsNode : Node2D
             float len = (24f + 16f * Toon.Hash(seed + i, 3)) * s;
             var tip = root + Vector2.FromAngle(ang) * len;
             var mid = root.Lerp(tip, 0.55f) + new Vector2(i * 4f * s, -6f * s);
-            DrawPolyline([root, mid, tip], Palette.SpanishMossDark, 3.2f * s, true);
-            DrawPolyline([root, mid, tip], Palette.SpanishMoss, 1.6f * s, true);
+            this.SpanPolyline([root, mid, tip], Palette.SpanishMossDark, 3.2f * s, true);
+            this.SpanPolyline([root, mid, tip], Palette.SpanishMoss, 1.6f * s, true);
         }
 
         if (Toon.Hash(seed, 5) > 0.35f)
@@ -153,8 +153,8 @@ public partial class WorldPropsNode : Node2D
             var p1 = new Vector2(plan.Branches[1].A.X + 12f, plan.Branches[1].A.Y - 6f);
             var p2 = new Vector2(plan.Branches[2].A.X - 10f, plan.Branches[2].A.Y - 4f);
             var p3 = new Vector2(plan.Branches[2].B.X + 6f, plan.Branches[2].B.Y);
-            DrawPolyline([p0, p1, p2, p3], Palette.TreeNearBarkDark with { A = 0.52f }, 3.8f, true);
-            DrawPolyline([p0, p1, p2, p3], Palette.MossDeep with { A = 0.55f }, 2.0f, true);
+            this.SpanPolyline([p0, p1, p2, p3], Palette.TreeNearBarkDark with { A = 0.52f }, 3.8f, true);
+            this.SpanPolyline([p0, p1, p2, p3], Palette.MossDeep with { A = 0.55f }, 2.0f, true);
         }
 
         // Lush layered watercolor canopy (dark under, soft midtones, sunlit crowns, delicate rim ink).
@@ -209,7 +209,7 @@ public partial class WorldPropsNode : Node2D
                 root + new Vector2(sway, slen),
                 root + new Vector2(-hw * 0.75f + sway * 0.35f, slen * 0.42f),
             ];
-            DrawColoredPolygon(pts, Palette.SpanishMossDark with { A = 0.85f });
+            this.SpanColoredPolygon(pts, Palette.SpanishMossDark with { A = 0.85f });
             DrawLine(root, root + new Vector2(sway * 0.85f, slen * 0.85f), Palette.SpanishMoss with { A = 0.8f }, 2f, true);
         }
     }

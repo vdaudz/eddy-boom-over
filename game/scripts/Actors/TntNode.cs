@@ -8,6 +8,9 @@ namespace EddyBoomOver.Game.Actors;
 
 public partial class TntNode : Node2D
 {
+    /// <summary>Local-space area covered by the drawing, for off-screen culling (PF-05). Crate and fuse sparks.</summary>
+    public static readonly Rect2 CullBounds = new Rect2(-90f, -150f, 180f, 170f);
+
     private float _time;
 
     public TntCrate Model { get; private set; } = null!;
@@ -29,7 +32,7 @@ public partial class TntNode : Node2D
         Model.Update(dt);
         if (Model.State == TntState.Exploded) Visible = false;
         if (Model.State != TntState.Primed) return;
-        QueueRedraw();
+        OnScreen.RedrawIfVisible(this, CullBounds);
         if (FxSystem.Current is not { } fx) return;
         float s = TntCrate.Size.X;
         var tip = GlobalPosition + new Vector2(-s / 2f + s * 0.7f, -s - 16f);
@@ -87,8 +90,8 @@ public partial class TntNode : Node2D
             Toon.Rect(this, new Rect2(cap + new Vector2(-6f, -4f), new Vector2(12f, 7f)), Palette.FuseCap, 2.0f);
             Toon.Polyline(this, [cap + new Vector2(0f, -2f), tip], 4.2f, Palette.Fuse, 1.8f);
             Toon.Glow(this, tip, 34f, Palette.Spark with { A = 0.4f });
-            Toon.Poly(this, Toon.Star(tip, 17f, 5.5f, 8, _time * 12f), Palette.SparkHot, 1.8f);
-            Toon.Poly(this, Toon.Star(tip, 10.5f, 3.8f, 6, -_time * 16f), Palette.Spark, 0f);
+            Toon.Poly(this, Toon.Star(stackalloc Vector2[16],tip, 17f, 5.5f, _time * 12f), Palette.SparkHot, 1.8f);
+            Toon.Poly(this, Toon.Star(stackalloc Vector2[12],tip, 10.5f, 3.8f, -_time * 16f), Palette.Spark, 0f);
             DrawCircle(tip, 4f, Palette.ExplosionCore);
             DrawCircle(tip, 2.2f, Palette.White);
         }

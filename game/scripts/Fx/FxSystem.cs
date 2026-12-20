@@ -138,15 +138,15 @@ public partial class FxSystem : Node2D
                 float a = t > 0.8f ? (1f - t) / 0.2f : 1f;
                 var u = Vector2.FromAngle(p.Rotation) * size;
                 var v = u.Orthogonal() * (0.35f + 0.3f * p.Seed);
-                Vector2[] quad = [pos - u - v, pos + u - v, pos + u + v, pos - u + v];
-                c.DrawColoredPolygon(quad, col with { A = a });
+                ReadOnlySpan<Vector2> quad = [pos - u - v, pos + u - v, pos + u + v, pos - u + v];
+                c.SpanColoredPolygon(quad, col with { A = a });
                 Toon.Closed(c, quad, Palette.Ink with { A = a }, 2.5f);
                 break;
             }
             case FxKind.Star:
             {
                 float s = size * MathF.Sqrt(1f - t);
-                if (s > 1.5f) Toon.Poly(c, Toon.Star(pos, s, s * 0.42f, 5, p.Rotation), col, 2.5f);
+                if (s > 1.5f) Toon.Poly(c, Toon.Star(stackalloc Vector2[10],pos, s, s * 0.42f, p.Rotation), col, 2.5f);
                 break;
             }
             case FxKind.Drop:
@@ -176,7 +176,7 @@ public partial class FxSystem : Node2D
                 if (MathF.Abs(flip) < 0.15f) flip = flip < 0f ? -0.15f : 0.15f; // never degenerate
                 var u = Vector2.FromAngle(p.Rotation) * size;
                 var v = u.Orthogonal() * 0.5f * flip;
-                c.DrawColoredPolygon([pos - u - v, pos + u - v, pos + u + v, pos - u + v], (flip < 0f ? col.Darkened(0.25f) : col) with { A = a });
+                c.SpanColoredPolygon([pos - u - v, pos + u - v, pos + u + v, pos - u + v], (flip < 0f ? col.Darkened(0.25f) : col) with { A = a });
                 break;
             }
         }
@@ -186,7 +186,7 @@ public partial class FxSystem : Node2D
     {
         c.DrawCircle(o + new Vector2(-s * 0.5f, -s * 0.3f), s * 0.55f, col);
         c.DrawCircle(o + new Vector2(s * 0.5f, -s * 0.3f), s * 0.55f, col);
-        c.DrawColoredPolygon([o + new Vector2(-s * 1.02f, -s * 0.1f), o + new Vector2(s * 1.02f, -s * 0.1f), o + new Vector2(0f, s)], col);
+        c.SpanColoredPolygon([o + new Vector2(-s * 1.02f, -s * 0.1f), o + new Vector2(s * 1.02f, -s * 0.1f), o + new Vector2(0f, s)], col);
     }
 
     // ================================================================= emitters

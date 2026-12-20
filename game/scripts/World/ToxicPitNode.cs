@@ -28,27 +28,34 @@ public partial class ToxicPitNode : Node2D
     public override void _Process(double delta)
     {
         _time += (float)delta;
-        QueueRedraw();
+        // Steam plumes rise ~300 px above the surface (PF-05: off-screen pits are not redrawn).
+        OnScreen.RedrawIfVisible(this, new Rect2(-60f, -320f, _def.Rect.Width + 120f, _def.Rect.Height + 380f));
     }
 
     public override void _Draw()
     {
         float w = _def.Rect.Width, h = _def.Rect.Height;
-        var surface = new List<Vector2>();
-        for (float x = 0f; x <= w; x += 24f)
+        // Wavy surface: one sample every 24 px plus the closing point; then the body polygon (+2 bottom corners).
+        int samples = (int)MathF.Floor(w / 24f) + 1;
+        int bodyCount = samples + 3;
+        Span<Vector2> body = bodyCount <= Toon.MaxStackPoints ? stackalloc Vector2[bodyCount] : new Vector2[bodyCount];
+        for (int i = 0; i < samples; i++)
         {
+            float x = i * 24f;
             float wy = 4.5f * MathF.Sin(x * 0.018f + _time * 2.1f) + 2.8f * MathF.Sin(x * 0.047f - _time * 1.4f);
-            surface.Add(new Vector2(x, wy));
+            body[i] = new Vector2(x, wy);
         }
-        surface.Add(new Vector2(w, 0f));
+        body[samples] = new Vector2(w, 0f);
+        Span<Vector2> surface = body[..(samples + 1)];
 
         // Continuous multi-band vertical acid gradient.
-        var bodyTop = new List<Vector2>(surface) { new(w, h * 0.34f), new(0f, h * 0.34f) };
-        var topCols = new Color[bodyTop.Count];
-        for (int i = 0; i < surface.Count; i++) topCols[i] = Palette.SwampSurface with { A = 0.92f };
+        body[^2] = new Vector2(w, h * 0.34f);
+        body[^1] = new Vector2(0f, h * 0.34f);
+        Span<Color> topCols = bodyCount <= Toon.MaxStackPoints ? stackalloc Color[bodyCount] : new Color[bodyCount];
+        topCols[..surface.Length].Fill(Palette.SwampSurface with { A = 0.92f });
         topCols[^2] = Palette.SwampMid with { A = 0.94f };
         topCols[^1] = Palette.SwampMid with { A = 0.94f };
-        DrawPolygon(bodyTop.ToArray(), topCols);
+        this.SpanPolygon(body, topCols);
 
         Toon.GradientRect(this, new Rect2(0f, h * 0.34f, w, h * 0.66f),
             Palette.SwampMid with { A = 0.95f }, Palette.SwampDeep with { A = 0.98f });
@@ -94,6 +101,7 @@ public partial class ToxicPitNode : Node2D
                 Palette.SwampShimmer with { A = alpha }, 3f, true);
         }
 
+        Span<Vector2> ring = stackalloc Vector2[21];
         for (int i = 0; i < Math.Max(2, (int)(w / 240f)); i++)
         {
             float phase = (_time * 0.45f + Toon.Hash(i, 41)) % 1f;
@@ -102,8 +110,9 @@ public partial class ToxicPitNode : Node2D
             float rx = 24f + phase * 42f;
             float ry = 5f + phase * 9f;
             float a = MathF.Sin(phase * MathF.PI) * 0.42f;
-            DrawPolyline(Toon.EllipsePoints(new Vector2(cx, cy), new Vector2(rx, ry), 20).Append(new Vector2(cx + rx, cy)).ToArray(),
-                Palette.SwampShimmer with { A = a }, 2f, true);
+            Toon.EllipsePoints(ring[..20], new Vector2(cx, cy), new Vector2(rx, ry));
+            ring[20] = new Vector2(cx + rx, cy);
+            this.SpanPolyline(ring, Palette.SwampShimmer with { A = a }, 2f, true);
         }
 
         // Foam buildup against cliff walls.
@@ -113,9 +122,12 @@ public partial class ToxicPitNode : Node2D
         DrawCircle(new Vector2(w - 28f, 6f), 7f, Palette.SwampShimmer with { A = 0.52f });
 
         // Luminous wavy surface rim + delicate ink line.
-        DrawPolyline(surface.Select(p => p + new Vector2(0f, 3.5f)).ToArray(), Palette.SwampSurface.Lightened(0.2f), 6.5f, true);
-        DrawPolyline(surface.ToArray(), Palette.SwampShimmer, 3.8f, true);
-        DrawPolyline(surface.Select(p => p + new Vector2(0f, -2.5f)).ToArray(), Palette.Ink with { A = 0.48f }, 1.9f, true);
+        Span<Vector2> rim = surface.Length <= Toon.MaxStackPoints ? stackalloc Vector2[surface.Length] : new Vector2[surface.Length];
+        for (int i = 0; i < rim.Length; i++) rim[i] = surface[i] + new Vector2(0f, 3.5f);
+        this.SpanPolyline(rim, Palette.SwampSurface.Lightened(0.2f), 6.5f, true);
+        this.SpanPolyline(surface, Palette.SwampShimmer, 3.8f, true);
+        for (int i = 0; i < rim.Length; i++) rim[i] = surface[i] + new Vector2(0f, -2.5f);
+        this.SpanPolyline(rim, Palette.Ink with { A = 0.48f }, 1.9f, true);
 
         // Rising glossy bubbles (soft submerged outlines, zero harsh black specks).
         for (int i = 0; i < w / 86f; i++)

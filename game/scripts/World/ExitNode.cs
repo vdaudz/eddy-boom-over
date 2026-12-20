@@ -42,9 +42,9 @@ public partial class ExitNode : Node2D
         DrawLine(new Vector2(-62f, -6f), new Vector2(-62f, -146f), Palette.Wood, 3f, true);
 
         Vector2[] board = [new(-132f, -192f), new(22f, -192f), new(54f, -160f), new(22f, -128f), new(-132f, -128f)];
-        DrawColoredPolygon(board, Palette.Wood);
-        DrawColoredPolygon([new(-130f, -190f), new(20f, -190f), new(30f, -180f), new(-130f, -180f)], Palette.Wood.Lightened(0.24f));
-        DrawColoredPolygon([new(-130f, -142f), new(32f, -142f), new(20f, -130f), new(-130f, -130f)], Palette.WoodDark with { A = 0.75f });
+        this.SpanColoredPolygon(board, Palette.Wood);
+        this.SpanColoredPolygon([new(-130f, -190f), new(20f, -190f), new(30f, -180f), new(-130f, -180f)], Palette.Wood.Lightened(0.24f));
+        this.SpanColoredPolygon([new(-130f, -142f), new(32f, -142f), new(20f, -130f), new(-130f, -130f)], Palette.WoodDark with { A = 0.75f });
         Toon.Closed(this, board, Palette.Ink, 5f);
         DrawCircle(new Vector2(-118f, -176f), 2.8f, Palette.Metal);
         DrawCircle(new Vector2(-118f, -144f), 2.8f, Palette.Metal);

@@ -77,7 +77,7 @@ public partial class ExplosionFx : Node2D
         {
             float a = 1f - Mathf.SmoothStep(0.16f, 0.3f, _t);
             float br = r * (0.55f + 0.6f * EaseOut(_t / 0.16f));
-            Toon.Poly(this, Toon.Star(Vector2.Zero, br, br * 0.62f, 13, _seed + _t * 1.5f), Palette.ExplosionCore with { A = a }, 6f * a);
+            Toon.Poly(this, Toon.Star(stackalloc Vector2[26],Vector2.Zero, br, br * 0.62f, _seed + _t * 1.5f), Palette.ExplosionCore with { A = a }, 6f * a);
         }
 
         if (alpha > 0.01f && grow > 0.08f) DrawMushroom(r, grow, heat, alpha);
@@ -110,20 +110,20 @@ public partial class ExplosionFx : Node2D
         float top = cap.Y + cs * 0.3f;
         float foot = r * 0.38f;
         float w = r * 0.17f * MathF.Min(1f, grow);
-        Vector2[] stem =
+        ReadOnlySpan<Vector2> stem =
         [
             new(-w, top), new(w, top), new(w * 1.1f, Mathf.Lerp(top, foot, 0.6f)), new(w * 2.3f, foot),
             new(-w * 2.3f, foot), new(-w * 1.1f, Mathf.Lerp(top, foot, 0.6f)),
         ];
-        DrawColoredPolygon(stem, outer);
-        DrawColoredPolygon([new(-w * 0.45f, top), new(w * 0.5f, top), new(w * 0.6f, foot), new(-w * 0.7f, foot)], mid);
-        DrawColoredPolygon([new(-w * 0.1f, top), new(w * 0.25f, top), new(w * 0.2f, foot), new(-w * 0.25f, foot)], light);
+        this.SpanColoredPolygon(stem, outer);
+        this.SpanColoredPolygon([new(-w * 0.45f, top), new(w * 0.5f, top), new(w * 0.6f, foot), new(-w * 0.7f, foot)], mid);
+        this.SpanColoredPolygon([new(-w * 0.1f, top), new(w * 0.25f, top), new(w * 0.2f, foot), new(-w * 0.25f, foot)], light);
         Toon.Closed(this, stem, ink, 5f);
         float collarY = Mathf.Lerp(top, foot, 0.42f);
-        var collar = Toon.EllipsePoints(new Vector2(0f, collarY), new Vector2(r * 0.42f * grow, r * 0.085f * grow), 24);
-        DrawColoredPolygon(collar, mid);
+        var collar = Toon.EllipsePoints(stackalloc Vector2[24],new Vector2(0f, collarY), new Vector2(r * 0.42f * grow, r * 0.085f * grow));
+        this.SpanColoredPolygon(collar, mid);
         Toon.Closed(this, collar, ink, 4.5f);
-        DrawColoredPolygon(Toon.EllipsePoints(new Vector2(0f, collarY - r * 0.015f), new Vector2(r * 0.3f * grow, r * 0.04f * grow), 16), light);
+        this.SpanColoredPolygon(Toon.EllipsePoints(stackalloc Vector2[16],new Vector2(0f, collarY - r * 0.015f), new Vector2(r * 0.3f * grow, r * 0.04f * grow)), light);
 
         // --- Cap: main ellipse + bumps, one pass per layer so they merge under a single outline ---
         Span<Vector2> bp = stackalloc Vector2[Bumps.Length];
@@ -137,33 +137,33 @@ public partial class ExplosionFx : Node2D
         }
 
         var rad = new Vector2(0.72f, 0.5f) * cs;
-        Vector2[] earL = [], earR = [];
+        Span<Vector2> earL = stackalloc Vector2[3], earR = stackalloc Vector2[3];
         if (_catFace)
         {
             float tw = 0.03f * MathF.Sin(_t * 30f);
-            earL = [cap + new Vector2(-0.66f, -0.2f) * cs, cap + new Vector2(-0.62f + tw, -0.92f) * cs, cap + new Vector2(-0.16f, -0.46f) * cs];
-            earR = [cap + new Vector2(0.66f, -0.2f) * cs, cap + new Vector2(0.62f + tw, -0.92f) * cs, cap + new Vector2(0.16f, -0.46f) * cs];
+            earL[0] = cap + new Vector2(-0.66f, -0.2f) * cs; earL[1] = cap + new Vector2(-0.62f + tw, -0.92f) * cs; earL[2] = cap + new Vector2(-0.16f, -0.46f) * cs;
+            earR[0] = cap + new Vector2(0.66f, -0.2f) * cs; earR[1] = cap + new Vector2(0.62f + tw, -0.92f) * cs; earR[2] = cap + new Vector2(0.16f, -0.46f) * cs;
             Toon.Poly(this, earL, outer, 0f);
             Toon.Poly(this, earR, outer, 0f);
             Toon.Closed(this, earL, ink, 6f);
             Toon.Closed(this, earR, ink, 6f);
         }
 
-        DrawColoredPolygon(Toon.EllipsePoints(cap, rad + new Vector2(6f, 6f), 32), ink);
+        this.SpanColoredPolygon(Toon.EllipsePoints(stackalloc Vector2[32],cap, rad + new Vector2(6f, 6f)), ink);
         for (int i = 0; i < bp.Length; i++) DrawCircle(cap + bp[i], br[i] + 6f, ink);
-        DrawColoredPolygon(Toon.EllipsePoints(cap, rad, 32), outer);
+        this.SpanColoredPolygon(Toon.EllipsePoints(stackalloc Vector2[32],cap, rad), outer);
         for (int i = 0; i < bp.Length; i++) DrawCircle(cap + bp[i], br[i], outer);
         if (_catFace)
         {
             // Ears merge with the head; pale inner ear.
-            DrawColoredPolygon([earL[0].Lerp(earL[2], 0.3f), earL[1].Lerp(cap, 0.18f), earL[2]], mid);
-            DrawColoredPolygon([earR[0].Lerp(earR[2], 0.3f), earR[1].Lerp(cap, 0.18f), earR[2]], mid);
+            this.SpanColoredPolygon([earL[0].Lerp(earL[2], 0.3f), earL[1].Lerp(cap, 0.18f), earL[2]], mid);
+            this.SpanColoredPolygon([earR[0].Lerp(earR[2], 0.3f), earR[1].Lerp(cap, 0.18f), earR[2]], mid);
         }
 
         var lift = new Vector2(0f, -0.06f * cs);
-        DrawColoredPolygon(Toon.EllipsePoints(cap + lift, rad * 0.86f, 32), mid);
+        this.SpanColoredPolygon(Toon.EllipsePoints(stackalloc Vector2[32],cap + lift, rad * 0.86f), mid);
         for (int i = 0; i < bp.Length; i++) DrawCircle(cap + bp[i] * 0.84f + lift, br[i] * 0.8f, mid);
-        DrawColoredPolygon(Toon.EllipsePoints(cap + new Vector2(-0.12f, -0.2f) * cs, rad * new Vector2(0.55f, 0.42f), 24), light);
+        this.SpanColoredPolygon(Toon.EllipsePoints(stackalloc Vector2[24],cap + new Vector2(-0.12f, -0.2f) * cs, rad * new Vector2(0.55f, 0.42f)), light);
         for (int i = 7; i < bp.Length; i++) DrawCircle(cap + bp[i] * 0.8f + lift, br[i] * 0.55f, light);
 
         // Glowing cracks once charred.
@@ -174,7 +174,7 @@ public partial class ExplosionFx : Node2D
             {
                 float h = Toon.Hash(i, (int)_seed);
                 var a = cap + new Vector2(-0.55f + i * 0.27f, 0.2f + 0.2f * h) * cs;
-                DrawPolyline([a, a + new Vector2(0.05f, 0.1f) * cs, a + new Vector2(-0.02f, 0.2f) * cs], glow, 4f, true);
+                this.SpanPolyline([a, a + new Vector2(0.05f, 0.1f) * cs, a + new Vector2(-0.02f, 0.2f) * cs], glow, 4f, true);
             }
         }
 
@@ -186,6 +186,7 @@ public partial class ExplosionFx : Node2D
     {
         var ink = Palette.Ink with { A = alpha };
         var shakeV = new Vector2(MathF.Sin(_t * 70f), MathF.Cos(_t * 57f)) * cs * 0.012f * heat;
+        Span<Vector2> slit = stackalloc Vector2[14];
         for (int side = -1; side <= 1; side += 2)
         {
             float er = cs * (side < 0 ? 0.2f : 0.235f) * (0.9f + 0.1f * MathF.Sin(_t * 18f + side));
@@ -199,7 +200,7 @@ public partial class ExplosionFx : Node2D
                 for (int i = 0; i < 5; i++)
                 {
                     var d = Vector2.FromAngle(i * 1.3f + side);
-                    DrawPolyline([e + d * er * 0.95f, e + d.Rotated(0.25f) * er * 0.7f, e + d.Rotated(-0.1f) * er * 0.5f], vein, 2.2f, true);
+                    this.SpanPolyline([e + d * er * 0.95f, e + d.Rotated(0.25f) * er * 0.7f, e + d.Rotated(-0.1f) * er * 0.5f], vein, 2.2f, true);
                 }
 
                 var pupil = e + new Vector2(side * 0.12f, 0.08f) * er + shakeV * 2f;
@@ -208,8 +209,8 @@ public partial class ExplosionFx : Node2D
             }
             else
             {
-                var slit = Toon.EllipsePoints(e, new Vector2(er * 0.95f, er * 0.28f), 14, side * 0.3f);
-                DrawColoredPolygon(slit, Palette.Explosion with { A = alpha });
+                Toon.EllipsePoints(slit, e, new Vector2(er * 0.95f, er * 0.28f), side * 0.3f);
+                this.SpanColoredPolygon(slit, Palette.Explosion with { A = alpha });
                 Toon.Closed(this, slit, ink, 3.5f);
                 DrawCircle(e, er * 0.14f, Palette.TntRed with { A = alpha });
             }
@@ -218,9 +219,9 @@ public partial class ExplosionFx : Node2D
         // Mouth.
         float open = heat > 0.35f ? 1f + 0.12f * MathF.Sin(_t * 26f) : 0.45f;
         var m = cap + new Vector2(0f, 0.26f) * cs;
-        var mouth = Toon.EllipsePoints(m, new Vector2(0.13f, 0.2f * open) * cs, 20);
-        DrawColoredPolygon(mouth, Palette.Mouth.Darkened(0.35f) with { A = alpha });
-        DrawColoredPolygon(Toon.EllipsePoints(m + new Vector2(0f, 0.1f * open) * cs, new Vector2(0.085f, 0.08f * open) * cs, 14), Palette.Pink with { A = alpha });
+        var mouth = Toon.EllipsePoints(stackalloc Vector2[20],m, new Vector2(0.13f, 0.2f * open) * cs);
+        this.SpanColoredPolygon(mouth, Palette.Mouth.Darkened(0.35f) with { A = alpha });
+        this.SpanColoredPolygon(Toon.EllipsePoints(stackalloc Vector2[14],m + new Vector2(0f, 0.1f * open) * cs, new Vector2(0.085f, 0.08f * open) * cs), Palette.Pink with { A = alpha });
         Toon.Closed(this, mouth, ink, 5f);
         for (int side = -1; side <= 1; side += 2)
         {
@@ -240,8 +241,8 @@ public partial class ExplosionFx : Node2D
         float tilt = -0.11f + 0.05f * MathF.Sin(_t * 30f) * MathF.Exp(-_t * 5f);
         float ws = r / 180f;
         DrawSetTransform(new Vector2(0f, -r * 0.3f), tilt, new Vector2(pop * ws, pop * ws));
-        Toon.Poly(this, Toon.Star(Vector2.Zero, 128f, 84f, 14, _seed), Palette.ExplosionCore with { A = fade }, 6f * fade);
-        Toon.Poly(this, Toon.Star(Vector2.Zero, 96f, 68f, 14, _seed + 0.2f), Palette.Spark with { A = fade }, 0f);
+        Toon.Poly(this, Toon.Star(stackalloc Vector2[28],Vector2.Zero, 128f, 84f, _seed), Palette.ExplosionCore with { A = fade }, 6f * fade);
+        Toon.Poly(this, Toon.Star(stackalloc Vector2[28],Vector2.Zero, 96f, 68f, _seed + 0.2f), Palette.Spark with { A = fade }, 0f);
         const int size = 58;
         Toon.Text(this, new Vector2(5f, 26f), _word, size, Palette.FireDeep.Darkened(0.25f) with { A = fade }, 13, HorizontalAlignment.Center, 700f);
         Toon.Text(this, new Vector2(0f, 20f), _word, size, Palette.Fire with { A = fade }, 13, HorizontalAlignment.Center, 700f);

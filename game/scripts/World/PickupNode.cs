@@ -21,6 +21,7 @@ public partial class PickupNode : Node2D
     {
         var node = new PickupNode { Kind = def.Kind, _home = new Vector2(def.Position.X, def.Position.Y), ZIndex = 2, Name = $"{def.Kind}" };
         node.Position = node._home;
+        node.PhysicsInterpolationMode = PhysicsInterpolationModeEnum.Off; // bobbing is animated in _Process
         node._time = Toon.Hash((int)def.Position.X, (int)def.Position.Y) * 10f;
         return node;
     }
@@ -71,17 +72,17 @@ public partial class PickupNode : Node2D
         Toon.Glow(this, Vector2.Zero, 46f, Palette.GoldGlow with { A = pulse * 0.65f });
         Toon.Glow(this, Vector2.Zero, 28f, Palette.Gold with { A = pulse * 0.48f });
 
-        Vector2[] earL = [new(-15f, -6f), new(-12f, -24f), new(-2f, -12f)];
-        Vector2[] earR = [new(15f, -6f), new(12f, -24f), new(2f, -12f)];
-        DrawColoredPolygon(earL, Palette.Gold);
-        DrawColoredPolygon(earR, Palette.Gold);
+        ReadOnlySpan<Vector2> earL = [new(-15f, -6f), new(-12f, -24f), new(-2f, -12f)];
+        ReadOnlySpan<Vector2> earR = [new(15f, -6f), new(12f, -24f), new(2f, -12f)];
+        this.SpanColoredPolygon(earL, Palette.Gold);
+        this.SpanColoredPolygon(earR, Palette.Gold);
         Toon.Closed(this, earL, Palette.GoldInk, 2.0f);
         Toon.Closed(this, earR, Palette.GoldInk, 2.0f);
 
         var head = Toon.EllipsePoints(Vector2.Zero, new Vector2(17f, 15f), 22);
-        DrawColoredPolygon(head, Palette.Gold.Lightened(0.08f));
-        DrawColoredPolygon(Toon.EllipsePoints(new Vector2(0f, 3.5f), new Vector2(15.2f, 11.2f), 18), Palette.Gold);
-        DrawColoredPolygon(Toon.EllipsePoints(new Vector2(-4f, -6f), new Vector2(9f, 5f), 12, -0.25f), Palette.GoldGlow with { A = 0.68f });
+        this.SpanColoredPolygon(head, Palette.Gold.Lightened(0.08f));
+        this.SpanColoredPolygon(Toon.EllipsePoints(new Vector2(0f, 3.5f), new Vector2(15.2f, 11.2f), 18), Palette.Gold);
+        this.SpanColoredPolygon(Toon.EllipsePoints(new Vector2(-4f, -6f), new Vector2(9f, 5f), 12, -0.25f), Palette.GoldGlow with { A = 0.68f });
         Toon.Closed(this, head, Palette.GoldInk, 2.0f);
 
         // Delicate warm amber-brown cat face.
@@ -106,15 +107,15 @@ public partial class PickupNode : Node2D
         var lettuce = new List<Vector2>();
         for (int i = 0; i <= 10; i++) lettuce.Add(new Vector2(-28f + i * 5.6f, 12f + (i % 2 == 0 ? 0f : 8f)));
         Toon.Polyline(this, lettuce.ToArray(), 6f, Palette.Lettuce, 2.0f);
-        DrawColoredPolygon(shell.ToArray(), Palette.Taco);
+        this.SpanColoredPolygon(shell.ToArray(), Palette.Taco);
         Toon.Closed(this, shell.ToArray(), Palette.GoldInk, 2.4f);
 
         DrawCircle(new Vector2(-18f, -1f), 2.4f, Palette.GoldDark with { A = 0.55f });
         DrawCircle(new Vector2(15f, 3f), 2.8f, Palette.GoldDark with { A = 0.55f });
         DrawCircle(new Vector2(8f, -12f), 2.0f, Palette.GoldDark with { A = 0.5f });
         Toon.Glint(this, new Vector2(-12f, -13f), new Vector2(-2f, -15f), 2.2f, 0.52f);
-        Vector2[] ear = [new(-22f, -8f), new(-20f, -30f), new(-8f, -16f)];
-        DrawColoredPolygon(ear, Palette.Taco);
+        ReadOnlySpan<Vector2> ear = [new(-22f, -8f), new(-20f, -30f), new(-8f, -16f)];
+        this.SpanColoredPolygon(ear, Palette.Taco);
         Toon.Closed(this, ear, Palette.GoldInk, 2.2f);
         DrawCircle(new Vector2(-8f, -4f), 2.6f, Palette.Ink);
         DrawCircle(new Vector2(6f, -4f), 2.6f, Palette.Ink);

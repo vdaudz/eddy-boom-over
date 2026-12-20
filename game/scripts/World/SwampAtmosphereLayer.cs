@@ -26,6 +26,39 @@ public partial class SwampAtmosphereLayer : CanvasLayer
 
         _view = new OverlayView(_quality);
         AddChild(_view);
+        if (_quality.PaperGrain || _quality.Vignette) AddChild(new PaperOverlay(_quality));
+    }
+
+    /// <summary>
+    /// Static paper grain + vignette, drawn once (and on resize) instead of every frame; the grain is a single
+    /// repeated-texture quad instead of 135 tiles (spec 011, PF-06).
+    /// </summary>
+    private partial class PaperOverlay : Control
+    {
+        private readonly AtmosphereQuality _q;
+
+        public PaperOverlay(AtmosphereQuality q)
+        {
+            _q = q;
+            Name = "Paper";
+            MouseFilter = MouseFilterEnum.Ignore;
+            TextureRepeat = TextureRepeatEnum.Enabled;
+        }
+
+        public override void _Ready()
+        {
+            SetAnchorsPreset(LayoutPreset.FullRect);
+            Resized += QueueRedraw;
+        }
+
+        public override void _Draw()
+        {
+            var size = GetViewportRect().Size;
+            if (_q.PaperGrain)
+                DrawTextureRect(ProceduralTextures.PaperGrain, new Rect2(Vector2.Zero, size), true, new Color(1f, 1f, 1f, 0.04f));
+            if (_q.Vignette)
+                DrawTextureRect(ProceduralTextures.Vignette, new Rect2(Vector2.Zero, size), false);
+        }
     }
 
     private partial class OverlayView : Control
@@ -77,17 +110,6 @@ public partial class SwampAtmosphereLayer : CanvasLayer
                 DrawTopRightMossCorner(size, -shift * 0.6f);
             }
 
-            if (_q.PaperGrain)
-            {
-                var grain = ProceduralTextures.PaperGrain;
-                const float tile = 128f;
-                for (float y = 0f; y < size.Y; y += tile)
-                    for (float x = 0f; x < size.X; x += tile)
-                        DrawTextureRect(grain, new Rect2(x, y, tile, tile), false, new Color(1f, 1f, 1f, 0.04f));
-            }
-
-            if (_q.Vignette)
-                DrawTextureRect(ProceduralTextures.Vignette, new Rect2(Vector2.Zero, size), false);
         }
 
         private void DrawBottomLeftBoulder(Vector2 size, float shift)
@@ -97,7 +119,7 @@ public partial class SwampAtmosphereLayer : CanvasLayer
             float sway = MathF.Sin(_time * 1.3f) * 3.5f;
 
             // Smooth mossy corner boulder framing bottom-left without blocking gameplay.
-            Vector2[] rock =
+            ReadOnlySpan<Vector2> rock =
             [
                 new(ox - 18f, oy + 12f),
                 new(ox - 18f, oy - 86f),
@@ -107,30 +129,30 @@ public partial class SwampAtmosphereLayer : CanvasLayer
                 new(ox + 196f, oy - 14f),
                 new(ox + 210f, oy + 12f),
             ];
-            DrawColoredPolygon(rock, Palette.StoneDeep.Darkened(0.24f));
-            DrawColoredPolygon([new(ox - 12f, oy - 82f), new(ox + 34f, oy - 106f), new(ox + 94f, oy - 92f), new(ox + 114f, oy - 58f), new(ox + 24f, oy - 44f)], Palette.StoneDeep);
+            this.SpanColoredPolygon(rock, Palette.StoneDeep.Darkened(0.24f));
+            this.SpanColoredPolygon([new(ox - 12f, oy - 82f), new(ox + 34f, oy - 106f), new(ox + 94f, oy - 92f), new(ox + 114f, oy - 58f), new(ox + 24f, oy - 44f)], Palette.StoneDeep);
             Toon.HatchLines(this, new Vector2(ox + 8f, oy - 56f), new Vector2(126f, 44f), 7, 2.24f, Palette.Ink with { A = 0.30f }, 1.3f);
             Toon.Closed(this, rock, Palette.Ink with { A = 0.78f }, 2.2f);
 
             // Soft layered moss cushion draped across boulder crest.
-            Vector2[] moss = [new(ox - 14f, oy - 86f), new(ox + 34f, oy - 112f), new(ox + 100f, oy - 96f), new(ox + 116f, oy - 74f), new(ox + 72f, oy - 68f), new(ox + 26f, oy - 80f)];
-            DrawColoredPolygon(moss, Palette.MossDeep);
-            DrawColoredPolygon([moss[0] + new Vector2(0f, -2f), moss[1], moss[2] + new Vector2(-6f, -1f), moss[4] + new Vector2(-6f, -8f), moss[5]], Palette.MossLush);
+            ReadOnlySpan<Vector2> moss = [new(ox - 14f, oy - 86f), new(ox + 34f, oy - 112f), new(ox + 100f, oy - 96f), new(ox + 116f, oy - 74f), new(ox + 72f, oy - 68f), new(ox + 26f, oy - 80f)];
+            this.SpanColoredPolygon(moss, Palette.MossDeep);
+            this.SpanColoredPolygon([moss[0] + new Vector2(0f, -2f), moss[1], moss[2] + new Vector2(-6f, -1f), moss[4] + new Vector2(-6f, -8f), moss[5]], Palette.MossLush);
             Toon.Closed(this, moss, Palette.Ink with { A = 0.56f }, 1.5f);
 
-            DrawPolyline([new(ox + 36f, oy - 102f), new(ox + 50f + sway * 0.5f, oy - 126f), new(ox + 68f + sway, oy - 138f)], Palette.MossDeep with { A = 0.88f }, 3.0f, true);
-            DrawPolyline([new(ox + 52f, oy - 96f), new(ox + 74f + sway * 0.4f, oy - 114f), new(ox + 96f + sway * 0.7f, oy - 120f)], Palette.MossLush with { A = 0.9f }, 2.4f, true);
+            this.SpanPolyline([new(ox + 36f, oy - 102f), new(ox + 50f + sway * 0.5f, oy - 126f), new(ox + 68f + sway, oy - 138f)], Palette.MossDeep with { A = 0.88f }, 3.0f, true);
+            this.SpanPolyline([new(ox + 52f, oy - 96f), new(ox + 74f + sway * 0.4f, oy - 114f), new(ox + 96f + sway * 0.7f, oy - 120f)], Palette.MossLush with { A = 0.9f }, 2.4f, true);
         }
 
         private void DrawTopRightMossCorner(Vector2 size, float shift)
         {
             float rx = size.X + shift;
             float sway = MathF.Sin(_time * 1.1f + 1.2f) * 3.5f;
-            Vector2[] branch = [new(rx + 18f, -8f), new(rx - 138f, 16f), new(rx - 130f, 28f), new(rx + 18f, 14f)];
-            DrawColoredPolygon(branch, Palette.TreeNearBarkDark with { A = 0.82f });
+            ReadOnlySpan<Vector2> branch = [new(rx + 18f, -8f), new(rx - 138f, 16f), new(rx - 130f, 28f), new(rx + 18f, 14f)];
+            this.SpanColoredPolygon(branch, Palette.TreeNearBarkDark with { A = 0.82f });
             Toon.OrganicLeafSpray(this, new Vector2(rx - 44f, 12f), 38f, 18f, -0.15f, Palette.LeafMid with { A = 0.78f }, Palette.LeafDeep with { A = 0.82f }, null, 3);
             Toon.OrganicLeafSpray(this, new Vector2(rx - 96f, 22f), 30f, 14f, 0.1f, Palette.LeafMid with { A = 0.74f }, Palette.LeafDeep with { A = 0.78f }, null, 7);
-            DrawColoredPolygon([new(rx - 28f, 14f), new(rx - 14f, 14f), new(rx - 18f + sway, 84f), new(rx - 24f + sway * 0.6f, 58f)],
+            this.SpanColoredPolygon([new(rx - 28f, 14f), new(rx - 14f, 14f), new(rx - 18f + sway, 84f), new(rx - 24f + sway * 0.6f, 58f)],
                 Palette.SpanishMossDark with { A = 0.65f });
         }
     }

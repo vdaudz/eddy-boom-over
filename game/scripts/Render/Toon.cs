@@ -1,11 +1,49 @@
+using System.Runtime.InteropServices;
 using Godot;
+using NVec = System.Numerics.Vector2;
 
 namespace EddyBoomOver.Game.Render;
 
-/// <summary>Drawing helpers: every shape gets a thick black outline (cartoon ink).</summary>
+/// <summary>
+/// Drawing helpers: every shape gets a thick black outline (cartoon ink).
+/// Called every frame by animated nodes: helpers take spans and use <c>stackalloc</c> scratch buffers so that
+/// drawing never allocates managed memory (spec 011, PF-06).
+/// </summary>
 public static class Toon
 {
     public const float Outline = 2.8f;
+
+    /// <summary>Largest scratch polygon kept on the stack; bigger ones fall back to the heap.</summary>
+    public const int MaxStackPoints = 256;
+
+    /// <summary>Zero-copy view of Core vectors as Godot vectors (identical memory layout).</summary>
+    public static ReadOnlySpan<Vector2> AsGodot(ReadOnlySpan<NVec> src) => MemoryMarshal.Cast<NVec, Vector2>(src);
+
+    /// <summary>Zero-copy view of Godot vectors as Core vectors (identical memory layout).</summary>
+    public static ReadOnlySpan<NVec> AsNum(ReadOnlySpan<Vector2> src) => MemoryMarshal.Cast<Vector2, NVec>(src);
+
+    public static Span<Vector2> AsGodot(Span<NVec> src) => MemoryMarshal.Cast<NVec, Vector2>(src);
+
+    /// <summary>Quadratic Bézier sampled into <paramref name="dst"/> (<c>dst.Length - 1</c> segments), no allocation.</summary>
+    public static Span<Vector2> Quadratic(Span<Vector2> dst, NVec a, NVec ctrl, NVec b)
+    {
+        EddyBoomOver.Core.Geometry.OrganicShape.SampleQuadratic(a, ctrl, b, MemoryMarshal.Cast<Vector2, NVec>(dst));
+        return dst;
+    }
+
+    /// <summary>Cubic Bézier sampled into <paramref name="dst"/> (<c>dst.Length - 1</c> segments), no allocation.</summary>
+    public static Span<Vector2> Cubic(Span<Vector2> dst, NVec p0, NVec p1, NVec p2, NVec p3)
+    {
+        EddyBoomOver.Core.Geometry.OrganicShape.SampleCubic(p0, p1, p2, p3, MemoryMarshal.Cast<Vector2, NVec>(dst));
+        return dst;
+    }
+
+    /// <summary>Tufted fur outline into <paramref name="dst"/> (<c>dst.Length</c> segments), no allocation.</summary>
+    public static Span<Vector2> FurBlob(Span<Vector2> dst, NVec center, float rx, float ry, float tuftAmp, int tuftCount, int seed)
+    {
+        EddyBoomOver.Core.Geometry.OrganicShape.FurBlob(center, rx, ry, tuftAmp, tuftCount, seed, MemoryMarshal.Cast<Vector2, NVec>(dst));
+        return dst;
+    }
 
     private static Font? _font;
 
@@ -20,34 +58,46 @@ public static class Toon
 
     public static void Ellipse(CanvasItem c, Vector2 center, Vector2 radii, Color fill, float outline = Outline, float rotation = 0f)
     {
-        Poly(c, EllipsePoints(center, radii, 28, rotation), fill, outline);
+        Span<Vector2> pts = stackalloc Vector2[28];
+        EllipsePoints(pts, center, radii, rotation);
+        Poly(c, pts, fill, outline);
     }
 
     public static Vector2[] EllipsePoints(Vector2 center, Vector2 radii, int segments = 28, float rotation = 0f)
     {
         var pts = new Vector2[segments];
-        for (int i = 0; i < segments; i++)
-        {
-            float a = Mathf.Tau * i / segments;
-            pts[i] = center + new Vector2(Mathf.Cos(a) * radii.X, Mathf.Sin(a) * radii.Y).Rotated(rotation);
-        }
-
+        EllipsePoints(pts, center, radii, rotation);
         return pts;
     }
 
-    public static void Poly(CanvasItem c, Vector2[] points, Color fill, float outline = Outline)
+    /// <summary>Allocation-free ellipse: <c>dst.Length</c> is the number of segments.</summary>
+    public static Span<Vector2> EllipsePoints(Span<Vector2> dst, Vector2 center, Vector2 radii, float rotation = 0f)
+    {
+        int segments = dst.Length;
+        for (int i = 0; i < segments; i++)
+        {
+            float a = Mathf.Tau * i / segments;
+            dst[i] = center + new Vector2(Mathf.Cos(a) * radii.X, Mathf.Sin(a) * radii.Y).Rotated(rotation);
+        }
+
+        return dst;
+    }
+
+    public static void Poly(CanvasItem c, ReadOnlySpan<Vector2> points, Color fill, float outline = Outline)
     {
         if (points.Length < 3) return;
-        c.DrawColoredPolygon(points, fill);
+        c.SpanColoredPolygon(points, fill);
         if (outline > 0f) Closed(c, points, Palette.Ink, outline);
     }
 
-    public static void Closed(CanvasItem c, Vector2[] points, Color color, float width)
+    public static void Closed(CanvasItem c, ReadOnlySpan<Vector2> points, Color color, float width)
     {
-        var loop = new Vector2[points.Length + 1];
-        points.CopyTo(loop, 0);
+        if (points.Length == 0) return;
+        int n = points.Length + 1;
+        Span<Vector2> loop = n <= MaxStackPoints ? stackalloc Vector2[n] : new Vector2[n];
+        points.CopyTo(loop);
         loop[^1] = points[0];
-        c.DrawPolyline(loop, color, width, true);
+        c.SpanPolyline(loop, color, width, true);
         // Round joints so thick ink never shows gaps at corners.
         foreach (var p in points) c.DrawCircle(p, width * 0.5f, color);
     }
@@ -73,17 +123,17 @@ public static class Toon
         c.DrawCircle(b, width * 0.5f, fill);
     }
 
-    public static void Polyline(CanvasItem c, Vector2[] pts, float width, Color fill, float outline = Outline)
+    public static void Polyline(CanvasItem c, ReadOnlySpan<Vector2> pts, float width, Color fill, float outline = Outline)
     {
         if (pts.Length < 2) return;
         if (outline > 0f)
         {
-            c.DrawPolyline(pts, Palette.Ink, width + outline * 2f, true);
+            c.SpanPolyline(pts, Palette.Ink, width + outline * 2f, true);
             c.DrawCircle(pts[0], width * 0.5f + outline, Palette.Ink);
             c.DrawCircle(pts[^1], width * 0.5f + outline, Palette.Ink);
         }
 
-        c.DrawPolyline(pts, fill, width, true);
+        c.SpanPolyline(pts, fill, width, true);
         c.DrawCircle(pts[0], width * 0.5f, fill);
         c.DrawCircle(pts[^1], width * 0.5f, fill);
     }
@@ -103,17 +153,21 @@ public static class Toon
         c.DrawLine(center + new Vector2(-size, size), center + new Vector2(size, -size), Palette.Ink, 4f, true);
     }
 
-    public static Vector2[] Star(Vector2 center, float outer, float inner, int points, float rotation = 0f)
+    public static Vector2[] Star(Vector2 center, float outer, float inner, int points, float rotation = 0f) =>
+        Star(new Vector2[points * 2], center, outer, inner, rotation).ToArray();
+
+    /// <summary>Allocation-free star: <c>dst.Length / 2</c> branches.</summary>
+    public static Span<Vector2> Star(Span<Vector2> dst, Vector2 center, float outer, float inner, float rotation = 0f)
     {
-        var pts = new Vector2[points * 2];
-        for (int i = 0; i < pts.Length; i++)
+        int points = dst.Length / 2;
+        for (int i = 0; i < dst.Length; i++)
         {
             float r = i % 2 == 0 ? outer : inner;
             float a = rotation + Mathf.Pi * i / points - Mathf.Pi / 2f;
-            pts[i] = center + new Vector2(Mathf.Cos(a), Mathf.Sin(a)) * r;
+            dst[i] = center + new Vector2(Mathf.Cos(a), Mathf.Sin(a)) * r;
         }
 
-        return pts;
+        return dst;
     }
 
     public static void Text(CanvasItem c, Vector2 pos, string text, int size, Color fill, int outline = 10,
@@ -159,13 +213,14 @@ public static class Toon
     public static void ShadedEllipse(CanvasItem c, Vector2 center, Vector2 radii, Color fill, float outline = Outline,
         float rotation = 0f, float lightX = -1f, float shade = 0.2f)
     {
-        var pts = EllipsePoints(center, radii, 28, rotation);
-        c.DrawColoredPolygon(pts, fill);
+        Span<Vector2> pts = stackalloc Vector2[28];
+        EllipsePoints(pts, center, radii, rotation);
+        c.SpanColoredPolygon(pts, fill);
 
         // Crescent: arc centered opposite to the light, thickness tapering to 0 at both ends.
         const int n = 14;
         float mid = MathF.Atan2(1f, -lightX);
-        var crescent = new Vector2[n * 2];
+        Span<Vector2> crescent = stackalloc Vector2[n * 2];
         for (int i = 0; i < n; i++)
         {
             float k = i / (float)(n - 1);
@@ -179,11 +234,12 @@ public static class Toon
         for (int i = 0; i < n - 1; i++)
         {
             int j = n * 2 - 1 - i;
-            c.DrawColoredPolygon([crescent[i], crescent[i + 1], crescent[j - 1], crescent[j]], fill.Darkened(shade));
+            c.SpanColoredPolygon([crescent[i], crescent[i + 1], crescent[j - 1], crescent[j]], fill.Darkened(shade));
         }
 
         var hl = center + new Vector2(lightX * radii.X * 0.4f, -radii.Y * 0.45f).Rotated(rotation);
-        c.DrawColoredPolygon(EllipsePoints(hl, new Vector2(radii.X * 0.3f, radii.Y * 0.17f), 12, rotation + lightX * 0.55f), new Color(1f, 1f, 1f, 0.3f));
+        Span<Vector2> hlPts = stackalloc Vector2[12];
+        c.SpanColoredPolygon(EllipsePoints(hlPts, hl, new Vector2(radii.X * 0.3f, radii.Y * 0.17f), rotation + lightX * 0.55f), new Color(1f, 1f, 1f, 0.3f));
         if (outline > 0f) Closed(c, pts, Palette.Ink, outline);
     }
 
@@ -200,20 +256,10 @@ public static class Toon
     public static float Pop(float t, float speed = 18f) =>
         (1f - MathF.Exp(-t * speed)) * (1f + 0.28f * MathF.Exp(-t * 7f) * MathF.Sin(t * 26f));
 
-    /// <summary>Distance from <paramref name="from"/> down to the ground (world + one-way), or null if none within range.</summary>
-    public static float? GroundDistance(CollisionObject2D self, Vector2 from, float maxDistance = 420f)
-    {
-        var space = self.GetWorld2D().DirectSpaceState;
-        var query = PhysicsRayQueryParameters2D.Create(from, from + new Vector2(0f, maxDistance), 0b101);
-        query.Exclude = [self.GetRid()];
-        var hit = space.IntersectRay(query);
-        return hit.Count == 0 ? null : hit["position"].AsVector2().Y - from.Y;
-    }
-
     /// <summary>Vertical gradient filled rectangle via vertex colors (GL Compatibility safe).</summary>
     public static void GradientRect(CanvasItem c, Rect2 r, Color top, Color bottom)
     {
-        c.DrawPolygon(
+        c.SpanPolygon(
             [r.Position, r.Position + new Vector2(r.Size.X, 0f), r.End, r.Position + new Vector2(0f, r.Size.Y)],
             [top, top, bottom, bottom]);
     }
@@ -242,11 +288,11 @@ public static class Toon
             new(r.Position.X, r.Position.Y + ch - j3),
         ];
 
-        c.DrawColoredPolygon(pts, fill);
+        c.SpanColoredPolygon(pts, fill);
 
         // Soft top highlight lip.
         float lip = MathF.Min(7f, r.Size.Y * 0.24f);
-        c.DrawColoredPolygon(
+        c.SpanColoredPolygon(
             [
                 new(r.Position.X + ch, r.Position.Y + 1.5f),
                 new(r.End.X - ch, r.Position.Y + 1.5f),
@@ -257,7 +303,7 @@ public static class Toon
 
         // Bottom & right beveled shade.
         float sh = MathF.Min(8f, r.Size.Y * 0.26f);
-        c.DrawColoredPolygon(
+        c.SpanColoredPolygon(
             [
                 new(r.Position.X + 3f, r.End.Y - sh),
                 new(r.End.X - 3f, r.End.Y - sh),
@@ -268,7 +314,7 @@ public static class Toon
 
         // Subtle right side shadow.
         float rs = MathF.Min(6f, r.Size.X * 0.14f);
-        c.DrawColoredPolygon(
+        c.SpanColoredPolygon(
             [
                 new(r.End.X - rs, r.Position.Y + lip),
                 new(r.End.X - 1.5f, r.Position.Y + ch),
@@ -296,8 +342,8 @@ public static class Toon
     {
         float hw = width * 0.5f;
         float hh = height * 0.5f;
-        var basePts = new Vector2[]
-        {
+        ReadOnlySpan<Vector2> basePts =
+        [
             center + new Vector2(-hw, 0f),
             center + new Vector2(-hw * 0.72f, -hh * 0.9f),
             center + new Vector2(-hw * 0.25f, -hh * 1.1f),
@@ -307,10 +353,12 @@ public static class Toon
             center + new Vector2(hw * 0.65f, hh * 0.72f),
             center + new Vector2(0f, hh * 0.95f),
             center + new Vector2(-hw * 0.68f, hh * 0.68f),
-        };
-        c.DrawColoredPolygon(basePts, dark);
-        c.DrawColoredPolygon(EllipsePoints(center + new Vector2(0f, -hh * 0.14f), new Vector2(hw * 0.9f, hh * 0.82f), 14), main);
-        c.DrawColoredPolygon(EllipsePoints(center + new Vector2(-hw * 0.2f, -hh * 0.45f), new Vector2(hw * 0.48f, hh * 0.34f), 10), light with { A = 0.72f });
+        ];
+        c.SpanColoredPolygon(basePts, dark);
+        Span<Vector2> e14 = stackalloc Vector2[14];
+        Span<Vector2> e10 = stackalloc Vector2[10];
+        c.SpanColoredPolygon(EllipsePoints(e14, center + new Vector2(0f, -hh * 0.14f), new Vector2(hw * 0.9f, hh * 0.82f)), main);
+        c.SpanColoredPolygon(EllipsePoints(e10, center + new Vector2(-hw * 0.2f, -hh * 0.45f), new Vector2(hw * 0.48f, hh * 0.34f)), light with { A = 0.72f });
         if (outline > 0f) Closed(c, basePts, Palette.Ink with { A = 0.85f }, outline);
     }
 
@@ -326,7 +374,7 @@ public static class Toon
     /// Draws a smooth tapered stroke (horn, tail, limb, stem, tentacle) using guaranteed-valid
     /// quad strips for the fill so tight curves never fail Godot polygon triangulation.
     /// </summary>
-    public static void TaperedStroke(CanvasItem c, Vector2[] spine, float wStart, float wEnd, Color fill,
+    public static void TaperedStroke(CanvasItem c, ReadOnlySpan<Vector2> spine, float wStart, float wEnd, Color fill,
         Color? highlight = null, Color? shade = null, float outline = Outline)
     {
         if (spine.Length < 2) return;
@@ -335,7 +383,7 @@ public static class Toon
     }
 
     /// <summary>Outline-only pass for seamless multi-branch trees (draw all outlines before fills).</summary>
-    public static void TaperedOutline(CanvasItem c, Vector2[] spine, float wStart, float wEnd, float outline, Color ink)
+    public static void TaperedOutline(CanvasItem c, ReadOnlySpan<Vector2> spine, float wStart, float wEnd, float outline, Color ink)
     {
         int n = spine.Length;
         if (n < 2 || outline <= 0f) return;
@@ -351,22 +399,16 @@ public static class Toon
     }
 
     /// <summary>Fill/shade/highlight pass for seamless multi-branch trees (zero internal seam caps).</summary>
-    public static void TaperedFill(CanvasItem c, Vector2[] spine, float wStart, float wEnd, Color fill,
+    public static void TaperedFill(CanvasItem c, ReadOnlySpan<Vector2> spine, float wStart, float wEnd, Color fill,
         Color? highlight = null, Color? shade = null)
     {
         int n = spine.Length;
         if (n < 2) return;
 
-        var numSpine = new System.Numerics.Vector2[n];
-        for (int i = 0; i < n; i++) numSpine[i] = new System.Numerics.Vector2(spine[i].X, spine[i].Y);
-        var ribbon = EddyBoomOver.Core.Geometry.OrganicShape.TaperedRibbon(numSpine, wStart, wEnd);
-        var left = new Vector2[n];
-        var right = new Vector2[n];
-        for (int i = 0; i < n; i++)
-        {
-            left[i] = new Vector2(ribbon[i].X, ribbon[i].Y);
-            right[i] = new Vector2(ribbon[n * 2 - 1 - i].X, ribbon[n * 2 - 1 - i].Y);
-        }
+        // Ribbon layout: left side forward [0..n), right side backward [n..2n).
+        Span<NVec> ribbonNum = n * 2 <= MaxStackPoints ? stackalloc NVec[n * 2] : new NVec[n * 2];
+        EddyBoomOver.Core.Geometry.OrganicShape.TaperedRibbon(AsNum(spine), wStart, wEnd, ribbonNum);
+        ReadOnlySpan<Vector2> ribbon = AsGodot(ribbonNum);
 
         for (int i = 0; i < n - 1; i++)
         {
@@ -384,8 +426,8 @@ public static class Toon
             {
                 float t = (i + 0.5f) / MathF.Max(1, n - 1);
                 float w = MathF.Max(1f, Mathf.Lerp(wStart, wEnd, t) * 0.34f);
-                var a = spine[i].Lerp(right[i], 0.58f);
-                var b = spine[i + 1].Lerp(right[i + 1], 0.58f);
+                var a = spine[i].Lerp(ribbon[n * 2 - 1 - i], 0.58f);
+                var b = spine[i + 1].Lerp(ribbon[n * 2 - 2 - i], 0.58f);
                 c.DrawLine(a, b, sh, w, true);
             }
         }
@@ -397,8 +439,8 @@ public static class Toon
             {
                 float t = (i + 0.5f) / MathF.Max(1, n - 1);
                 float w = MathF.Max(0.8f, Mathf.Lerp(wStart, wEnd, t) * 0.22f);
-                var a = spine[i].Lerp(left[i], 0.52f);
-                var b = spine[i + 1].Lerp(left[i + 1], 0.52f);
+                var a = spine[i].Lerp(ribbon[i], 0.52f);
+                var b = spine[i + 1].Lerp(ribbon[i + 1], 0.52f);
                 c.DrawLine(a, b, hl, w, true);
             }
         }
@@ -427,7 +469,7 @@ public static class Toon
     public static void OrganicLeafSpray(CanvasItem c, Vector2 center, float rx, float ry, float rot, Color fill, Color shade, Color? outline = null, int seed = 0)
     {
         const int n = 18;
-        var pts = new Vector2[n];
+        Span<Vector2> pts = stackalloc Vector2[n];
         float p0 = Hash(seed, 1) * Mathf.Tau;
         for (int i = 0; i < n; i++)
         {
@@ -438,17 +480,17 @@ public static class Toon
 
         if (outline is { } ink)
         {
-            var outPts = new Vector2[n];
+            Span<Vector2> outPts = stackalloc Vector2[n];
             for (int i = 0; i < n; i++)
                 outPts[i] = center + (pts[i] - center) * 1.07f;
-            c.DrawColoredPolygon(outPts, ink);
+            c.SpanColoredPolygon(outPts, ink);
         }
 
-        c.DrawColoredPolygon(pts, shade);
-        var lit = new Vector2[n];
+        c.SpanColoredPolygon(pts, shade);
+        Span<Vector2> lit = stackalloc Vector2[n];
         for (int i = 0; i < n; i++)
             lit[i] = center + new Vector2(-rx * 0.08f, -ry * 0.18f) + (pts[i] - center) * 0.85f;
-        c.DrawColoredPolygon(lit, fill);
+        c.SpanColoredPolygon(lit, fill);
     }
 
     /// <summary>Deterministic hash noise in [0,1).</summary>

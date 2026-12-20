@@ -301,15 +301,17 @@ public partial class GameWorld : Node2D
         while (any)
         {
             any = false;
-            foreach (var cat in _n.Cats.Where(c => c.Model.State == BombCatState.Exploded && !c.Blasted))
+            foreach (var cat in _n.Cats)
             {
+                if (cat.Model.State != BombCatState.Exploded || cat.Blasted) continue;
                 cat.Blasted = true;
                 ApplyBlast(new Blast(cat.Model.Bounds.Center, cat.Model.Tuning.BlastRadius), "BOUM !", Palette.CatPurple);
                 any = true;
             }
 
-            foreach (var tnt in _n.Tnts.Where(t => t.Model.State == TntState.Exploded && !t.Blasted))
+            foreach (var tnt in _n.Tnts)
             {
+                if (tnt.Model.State != TntState.Exploded || tnt.Blasted) continue;
                 tnt.Blasted = true;
                 ApplyBlast(new Blast(tnt.Model.Bounds.Center, TntCrate.BlastRadius), "KABOOM !", Palette.Crate);
                 any = true;
@@ -376,11 +378,17 @@ public partial class GameWorld : Node2D
         CameraLogic.Snap(Player.Center, Player.Facing);
         _camera.Position = CameraLogic.Position.ToGodot();
         _camera.ResetSmoothing();
+        _camera.ResetPhysicsInterpolation();
     }
 
     // ---------------------------------------------------------------- helpers
 
-    private bool CanClimb(NVec center) => Layout.Climbables.Any(c => c.Rect.Contains(center));
+    private bool CanClimb(NVec center)
+    {
+        foreach (var c in Layout.Climbables)
+            if (c.Rect.Contains(center)) return true;
+        return false;
+    }
 
     private void UpdateCamera(float dt)
     {
@@ -413,6 +421,7 @@ public partial class GameWorld : Node2D
         Player.Respawn(feet.ToGodot());
         CameraLogic.Snap(Player.Center, Player.Facing);
         _camera.Position = CameraLogic.Position.ToGodot();
+        _camera.ResetPhysicsInterpolation();
     }
 
     /// <summary>Quit combo (Select + Start held, IP-04), evaluated by GameFlow even while paused.</summary>

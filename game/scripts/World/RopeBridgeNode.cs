@@ -48,7 +48,7 @@ public partial class RopeBridgeNode : StaticBody2D
         for (int i = 0; i <= Segments; i++)
             rail[i] = Surface(i / (float)Segments) + new Vector2(0f, -72f + 26f * MathF.Sin(MathF.PI * i / Segments));
         Toon.Polyline(this, rail, 5.5f, Palette.Rope.Darkened(0.18f), inkW * 0.85f);
-        DrawPolyline(rail.Select(p => p + new Vector2(0f, -1.2f)).ToArray(), Palette.Rope.Lightened(0.24f), 1.8f, true);
+        this.SpanPolyline(rail.Select(p => p + new Vector2(0f, -1.2f)).ToArray(), Palette.Rope.Lightened(0.24f), 1.8f, true);
 
         // Vertical rope ties with knots.
         int planks = (int)((_def.EndX - _def.StartX) / 34f);
@@ -78,13 +78,13 @@ public partial class RopeBridgeNode : StaticBody2D
 
             // Top face (angled slightly in 3/4 depth behind Y=0).
             Vector2[] topFace = [a - n * deckDepth, b - n * deckDepth, b + n * 1f, a + n * 1f];
-            DrawColoredPolygon(topFace, baseWood.Lightened(0.16f));
+            this.SpanColoredPolygon(topFace, baseWood.Lightened(0.16f));
             DrawLine(a.Lerp(b, 0.2f) - n * 4f, a.Lerp(b, 0.8f) - n * 4f, baseWood, 1.4f, true);
             Toon.Closed(this, topFace, Palette.Ink with { A = 0.72f }, 1.6f);
 
             // Front face thickness (darker).
             Vector2[] frontFace = [a + n * 1f, b + n * 1f, b + n * (1f + frontThick), a + n * (1f + frontThick)];
-            DrawColoredPolygon(frontFace, baseWood.Darkened(0.24f));
+            this.SpanColoredPolygon(frontFace, baseWood.Darkened(0.24f));
             DrawLine(a.Lerp(b, 0.22f) + n * 6f, a.Lerp(b, 0.74f) + n * 6f, Palette.Ink with { A = 0.35f }, 1.3f, true);
             Toon.Closed(this, frontFace, Palette.Ink with { A = 0.82f }, inkW * 0.9f);
 
@@ -97,7 +97,7 @@ public partial class RopeBridgeNode : StaticBody2D
         var deck = new Vector2[Segments + 1];
         for (int i = 0; i <= Segments; i++) deck[i] = Surface(i / (float)Segments) + new Vector2(0f, 3f);
         Toon.Polyline(this, deck, 4.2f, Palette.Rope, 1.8f);
-        DrawPolyline(deck.Select(p => p + new Vector2(0f, -1f)).ToArray(), Palette.Rope.Lightened(0.2f), 1.4f, true);
+        this.SpanPolyline(deck.Select(p => p + new Vector2(0f, -1f)).ToArray(), Palette.Rope.Lightened(0.2f), 1.4f, true);
 
         // Weathered wooden anchor posts with rope wraps & hanging moss wisps.
         for (int idx = 0; idx < 2; idx++)
@@ -115,7 +115,7 @@ public partial class RopeBridgeNode : StaticBody2D
 
             Toon.MossClump(this, new Vector2(x + (idx == 0 ? -8f : 8f), _def.Y - 2f), 26f, 11f,
                 Palette.MossLush, Palette.MossDeep, Palette.MossHighlight, 1.6f);
-            DrawColoredPolygon([new(x + (idx == 0 ? 4f : -12f), _def.Y + 6f), new(x + (idx == 0 ? 12f : -4f), _def.Y + 6f), new(x + (idx == 0 ? 9f : -8f), _def.Y + 34f)],
+            this.SpanColoredPolygon([new(x + (idx == 0 ? 4f : -12f), _def.Y + 6f), new(x + (idx == 0 ? 12f : -4f), _def.Y + 6f), new(x + (idx == 0 ? 9f : -8f), _def.Y + 34f)],
                 Palette.SpanishMossDark with { A = 0.8f });
         }
     }

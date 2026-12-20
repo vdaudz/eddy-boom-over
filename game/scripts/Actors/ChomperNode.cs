@@ -3,12 +3,16 @@ using EddyBoomOver.Core.Level;
 using EddyBoomOver.Game.Fx;
 using EddyBoomOver.Game.Render;
 using Godot;
+using NVec = System.Numerics.Vector2;
 
 namespace EddyBoomOver.Game.Actors;
 
 /// <summary>Gueule-Plante: big jaws on a stem, telegraphs before snapping (CB-11/12).</summary>
 public partial class ChomperNode : Node2D
 {
+    /// <summary>Local-space area covered by the drawing, for off-screen culling (PF-05). Jaws, lunge and stun stars.</summary>
+    public static readonly Rect2 CullBounds = new Rect2(-220f, -280f, 440f, 320f);
+
     private float _time;
     private float _droolClock;
     private ChomperState _lastState;
@@ -30,7 +34,7 @@ public partial class ChomperNode : Node2D
         _time += dt;
         Model.Update(dt);
         EmitFx(dt);
-        QueueRedraw();
+        OnScreen.RedrawIfVisible(this, CullBounds);
     }
 
     private void EmitFx(float dt)
@@ -97,12 +101,14 @@ public partial class ChomperNode : Node2D
 
         // Tapered curved stem with hooked thorns.
         var head = new Vector2(30f + lunge, -82f).Rotated(sway);
-        var stem = Toon.ToGodot(EddyBoomOver.Core.Geometry.OrganicShape.SampleCubic(
+        Span<NVec> stemNum = stackalloc NVec[11];
+        EddyBoomOver.Core.Geometry.OrganicShape.SampleCubic(
             new(0f, -2f),
             new(-10f, -34f),
             new(head.X * 0.3f, head.Y + 26f),
             new(head.X - 18f, head.Y + 6f),
-            10));
+            stemNum);
+        var stem = Toon.AsGodot(stemNum);
         Toon.Poly(this, [stem[3] + new Vector2(-5f, -6f), stem[3] + new Vector2(-20f, -4f), stem[3] + new Vector2(-5f, 5f)], Palette.PlantDark, 2.0f);
         Toon.Poly(this, [stem[1] + new Vector2(4f, -6f), stem[1] + new Vector2(18f, -12f), stem[1] + new Vector2(5f, 4f)], Palette.PlantDark, 2.0f);
         Toon.TaperedStroke(this, stem, 16f, 11f, Palette.Plant, Palette.Plant.Lightened(0.28f), Palette.PlantDark, 2.6f);
@@ -147,10 +153,11 @@ public partial class ChomperNode : Node2D
         DrawSetTransform(Vector2.Zero, 0f, Vector2.One);
         if (stunned)
         {
+            Span<Vector2> star = stackalloc Vector2[10];
             for (int i = 0; i < 3; i++)
             {
                 float a = _time * 5f + i * Mathf.Tau / 3f;
-                Toon.Poly(this, Toon.Star(new Vector2(f * 30f + Mathf.Cos(a) * 30f, -140f + Mathf.Sin(a) * 8f), 10f, 4.5f, 5), Palette.Spark, 2.0f);
+                Toon.Poly(this, Toon.Star(star, new Vector2(f * 30f + Mathf.Cos(a) * 30f, -140f + Mathf.Sin(a) * 8f), 10f, 4.5f), Palette.Spark, 2.0f);
             }
         }
         else if (snapping && m.StateTime < 0.16f)
@@ -167,26 +174,25 @@ public partial class ChomperNode : Node2D
 
     private void DrawLeaf(Vector2 root, Vector2 tip, Vector2 ctrl, Color fill)
     {
-        var topCurve = Toon.ToGodot(EddyBoomOver.Core.Geometry.OrganicShape.SampleQuadratic(
-            new(root.X, root.Y), new(ctrl.X, ctrl.Y), new(tip.X, tip.Y), 6));
-        var botCurve = Toon.ToGodot(EddyBoomOver.Core.Geometry.OrganicShape.SampleQuadratic(
-            new(tip.X, tip.Y), new(root.Lerp(tip, 0.45f).X, root.Lerp(tip, 0.45f).Y + 10f), new(root.X, root.Y), 6));
-        var poly = topCurve.Concat(botCurve.Skip(1).Take(botCurve.Length - 2)).ToArray();
-        Toon.Poly(this, poly, fill, 2.4f);
-        DrawPolyline([root, root.Lerp(tip, 0.48f) + new Vector2(0f, -3f), tip], Palette.Plant.Lightened(0.24f), 2.0f, true);
+        // Leaf outline: top curve (7 points) then the bottom curve without its two shared end points (5).
+        Span<NVec> bot = stackalloc NVec[7];
+        Span<NVec> poly = stackalloc NVec[12];
+        EddyBoomOver.Core.Geometry.OrganicShape.SampleQuadratic(new(root.X, root.Y), new(ctrl.X, ctrl.Y), new(tip.X, tip.Y), poly[..7]);
+        EddyBoomOver.Core.Geometry.OrganicShape.SampleQuadratic(
+            new(tip.X, tip.Y), new(root.Lerp(tip, 0.45f).X, root.Lerp(tip, 0.45f).Y + 10f), new(root.X, root.Y), bot);
+        bot[1..6].CopyTo(poly[7..]);
+        Toon.Poly(this, Toon.AsGodot(poly), fill, 2.4f);
+        this.SpanPolyline([root, root.Lerp(tip, 0.48f) + new Vector2(0f, -3f), tip], Palette.Plant.Lightened(0.24f), 2.0f, true);
     }
 
     private void DrawJaw(Vector2 hinge, float angle, bool upper)
     {
         float s = upper ? -1f : 1f;
-        var outer = Toon.ToGodot(EddyBoomOver.Core.Geometry.OrganicShape.SampleQuadratic(
-            new(0f, 0f),
-            new(34f, 44f * s),
-            new(76f, 4f * s),
-            10));
+        Span<NVec> outer = stackalloc NVec[11];
+        EddyBoomOver.Core.Geometry.OrganicShape.SampleQuadratic(new(0f, 0f), new(34f, 44f * s), new(76f, 4f * s), outer);
 
         // Varied sharp teeth along the inner edge (long fangs + smaller teeth).
-        float[] heights = [9f, 15f, 10f, 16f, 11f];
+        ReadOnlySpan<float> heights = [9f, 15f, 10f, 16f, 11f];
         for (int i = 0; i < 5; i++)
         {
             float th = heights[i];
@@ -196,18 +202,19 @@ public partial class ChomperNode : Node2D
             Toon.Poly(this, [a, tip, b], Palette.White, 1.8f);
         }
 
-        var rot = outer.Select(p => hinge + p.Rotated(angle)).ToArray();
-        DrawColoredPolygon(rot, Palette.Plant);
+        Span<Vector2> rot = stackalloc Vector2[outer.Length];
+        for (int i = 0; i < rot.Length; i++) rot[i] = hinge + new Vector2(outer[i].X, outer[i].Y).Rotated(angle);
+        this.SpanColoredPolygon(rot, Palette.Plant);
         if (upper)
         {
             Toon.Glint(this, hinge + new Vector2(18f, -20f).Rotated(angle), hinge + new Vector2(46f, -23f).Rotated(angle), 5f, 0.34f);
         }
         else
         {
-            var shade = rot.Where((_, idx) => idx is >= 1 and <= 8)
-                .Concat([hinge + new Vector2(36f, 18f).Rotated(angle)])
-                .ToArray();
-            if (shade.Length >= 3) DrawColoredPolygon(shade, Palette.PlantDark);
+            Span<Vector2> shade = stackalloc Vector2[9];
+            rot[1..9].CopyTo(shade);
+            shade[8] = hinge + new Vector2(36f, 18f).Rotated(angle);
+            this.SpanColoredPolygon(shade, Palette.PlantDark);
         }
 
         // Organic warty speckles.
@@ -217,18 +224,23 @@ public partial class ChomperNode : Node2D
         Toon.Closed(this, rot, Palette.Ink, 2.8f);
 
         // Inner dark throat & fleshy pink gum/lip rim.
-        var inner = new[] { new Vector2(4f, 2f * s), new Vector2(70f, 3f * s), new Vector2(48f, 12f * s), new Vector2(12f, 12f * s) }
-            .Select(p => hinge + p.Rotated(angle)).ToArray();
-        DrawColoredPolygon(inner, Palette.Mouth);
-        DrawColoredPolygon([inner[0], inner[3], inner[2]], Palette.Mouth.Darkened(0.45f));
+        ReadOnlySpan<Vector2> inner =
+        [
+            hinge + new Vector2(4f, 2f * s).Rotated(angle), hinge + new Vector2(70f, 3f * s).Rotated(angle),
+            hinge + new Vector2(48f, 12f * s).Rotated(angle), hinge + new Vector2(12f, 12f * s).Rotated(angle),
+        ];
+        this.SpanColoredPolygon(inner, Palette.Mouth);
+        this.SpanColoredPolygon([inner[0], inner[3], inner[2]], Palette.Mouth.Darkened(0.45f));
         DrawLine(inner[0], inner[1], Palette.Pink, 3.4f, true); // fleshy lip
 
         if (!upper)
         {
             float wiggle = MathF.Sin(_time * 6f) * 2f;
-            var tongue = Toon.ToGodot(EddyBoomOver.Core.Geometry.OrganicShape.SampleQuadratic(
-                new(16f, 8f), new(38f, 2f + wiggle), new(54f, 9f + wiggle), 6));
-            Toon.TaperedStroke(this, tongue.Select(p => hinge + p.Rotated(angle)).ToArray(), 9f, 5f, Palette.Pink, Palette.White with { A = 0.45f }, Palette.Mouth, 1.8f);
+            Span<NVec> tongueNum = stackalloc NVec[7];
+            EddyBoomOver.Core.Geometry.OrganicShape.SampleQuadratic(new(16f, 8f), new(38f, 2f + wiggle), new(54f, 9f + wiggle), tongueNum);
+            Span<Vector2> tongue = Toon.AsGodot(tongueNum);
+            for (int i = 0; i < tongue.Length; i++) tongue[i] = hinge + tongue[i].Rotated(angle);
+            Toon.TaperedStroke(this, tongue, 9f, 5f, Palette.Pink, Palette.White with { A = 0.45f }, Palette.Mouth, 1.8f);
         }
     }
 }
