@@ -7,6 +7,7 @@ using Aabb = EddyBoomOver.Core.Geometry.Aabb;
 using EddyBoomOver.Core.Input;
 using EddyBoomOver.Core.Level;
 using EddyBoomOver.Core.Progress;
+using EddyBoomOver.Core.Timing;
 using EddyBoomOver.Game.Actors;
 using EddyBoomOver.Game.Dev;
 using EddyBoomOver.Game.Fx;
@@ -45,6 +46,14 @@ public partial class GameWorld : Node2D
     public float ElapsedTime { get; private set; }
     public string? CurrentGag { get; private set; }
     public float QuitProgress => _quitCombo.Progress;
+
+    /// <summary>PF-11: 120 Hz physics on PC, 60 Hz on the Pi, with the same ~66 ms catch-up budget.</summary>
+    public override void _EnterTree()
+    {
+        int hz = TickRate.Select(OS.GetCmdlineUserArgs(), FxQuality.Select(OS.GetCmdlineUserArgs(), Engine.GetArchitectureName()));
+        Engine.PhysicsTicksPerSecond = hz;
+        Engine.MaxPhysicsStepsPerFrame = TickRate.MaxStepsPerFrame(hz);
+    }
 
     public override void _Ready()
     {
@@ -88,9 +97,12 @@ public partial class GameWorld : Node2D
         // Hit-stop (VP-03): freeze the simulation for a few frames on impact; particles and shake keep running.
         if (_hitStop.Consume(dt))
         {
+            Player.Visual.Frozen = true;
             ApplyShake(dt);
             return;
         }
+
+        Player.Visual.Frozen = false;
 
         _fx.BeginFrame();
         ElapsedTime += dt;

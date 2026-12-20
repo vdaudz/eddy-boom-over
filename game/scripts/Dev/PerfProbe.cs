@@ -12,7 +12,7 @@ namespace EddyBoomOver.Game.Dev;
 public partial class PerfProbe : Node
 {
     public FrameStats Stats { get; } = new();
-    private readonly System.Text.StringBuilder _csv = new("frame_ms,physics_ms,process_ms,render_ms,alloc_bytes,gc_total,label\n");
+    private readonly System.Text.StringBuilder _csv = new("frame_ms,physics_ms,process_ms,render_ms,alloc_bytes,gc_total,label,ticks\n");
     private readonly Stopwatch _clock = Stopwatch.StartNew();
     private long _lastAlloc;
     private int _g0, _g1, _g2;
@@ -34,13 +34,14 @@ public partial class PerfProbe : Node
 
     public string Csv => _csv.ToString();
 
+    private int _ticks; // physics steps run in the current frame
     private double Now => _clock.Elapsed.TotalMilliseconds;
 
     public override void _Ready()
     {
         RenderingServer.FramePreDraw += () => _drawStart = Now;
         RenderingServer.FramePostDraw += () => _renderMs = Now - _drawStart;
-        GetTree().PhysicsFrame += () => { if (_physStart < 0) _physStart = Now; };
+        GetTree().PhysicsFrame += () => { _ticks++; if (_physStart < 0) _physStart = Now; };
         GetTree().ProcessFrame += () =>
         {
             _procStart = Now;
@@ -79,7 +80,8 @@ public partial class PerfProbe : Node
         double procMs = Now - _procStart;
         long alloc = GC.GetAllocatedBytesForCurrentThread();
         Stats.Add((float)_frameMs, (float)(_physMs + procMs), alloc - _lastAlloc, (float)_renderMs);
-        _csv.Append($"{_frameMs:0.000},{_physMs:0.000},{procMs:0.000},{_renderMs:0.000},{alloc - _lastAlloc},{GC.CollectionCount(0)},{Label?.Invoke()}\n");
+        _csv.Append($"{_frameMs:0.000},{_physMs:0.000},{procMs:0.000},{_renderMs:0.000},{alloc - _lastAlloc},{GC.CollectionCount(0)},{Label?.Invoke()},{_ticks}\n");
+        _ticks = 0;
         _lastAlloc = GC.GetAllocatedBytesForCurrentThread(); // the probe's own CSV line is not the game's
     }
 }

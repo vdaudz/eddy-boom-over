@@ -1,6 +1,7 @@
 using EddyBoomOver.Core.Fx;
 using EddyBoomOver.Core.Player;
 using EddyBoomOver.Core.Progress;
+using EddyBoomOver.Core.Timing;
 using EddyBoomOver.Game.Fx;
 using EddyBoomOver.Game.Render;
 using Godot;
@@ -23,12 +24,16 @@ public partial class PlayerVisual : Node2D
     private float _blinkIn = 2f;  // seconds before the next blink
     private int _blinkCount;
     private int _step;
-    private float? _groundBelow;
+    private float? _groundBelow;  // shadow distance below the feet, for the frame being drawn
+    private float? _groundY;      // world Y of the ground under the feet at the last tick
     private float _respawnPop;    // 1 -> 0
     private float _defuseT = -1f;
     private DeathCause? _death;
     private float _deathT;
     private Func<Color, Color> _tint = c => c;
+    private TickBlend _velocity;  // body velocity at the last two physics ticks (PF-10)
+    private Vector2 _v;           // velocity blended for the frame being drawn
+    private TickBlend _feet;      // feet position at the last two ticks: the drawn body sits at the blend
 
     public PlayerVisual(PlayerNode player)
     {
@@ -37,6 +42,18 @@ public partial class PlayerVisual : Node2D
     }
 
     public bool Invulnerable { get; set; }
+
+    /// <summary>Set by the world during hit-stop: the animation freezes with the simulation (VP-03).</summary>
+    public bool Frozen { get; set; }
+
+    /// <summary>Double-jump spin progress, 1 -> 0. Exposed for the PF-10 self test.</summary>
+    internal float FlipProgress => _flip;
+
+    public override void _Ready()
+    {
+        _velocity.Reset(_p.Velocity.ToNumerics());
+        _feet.Reset(_p.GlobalPosition.ToNumerics());
+    }
 
     private static FxSystem? Fx => FxSystem.Current;
 
@@ -84,21 +101,46 @@ public partial class PlayerVisual : Node2D
         _defuseT = -1f;
         _squash.Reset();
         _lean = 0f;
+        _velocity.Reset(System.Numerics.Vector2.Zero);
+        _feet.Reset(_p.GlobalPosition.ToNumerics());
         Fx?.Sparkle(_p.GlobalPosition + new Vector2(0f, -50f), Palette.White, 8);
     }
 
+    /// <summary>
+    /// Physics tick: samples the body state only. The animation itself advances per rendered frame
+    /// (<see cref="_Process"/>), so squash, spin and run cycle stay as smooth as the interpolated transform (PF-10).
+    /// </summary>
     public void Tick(float dt)
     {
+        var feet = _p.GlobalPosition.ToNumerics();
+        if (System.Numerics.Vector2.DistanceSquared(feet, _feet.Current) > 200f * 200f) _feet.Reset(feet); // teleport
+        else _feet.Push(feet);
+        _velocity.Push(_p.Velocity.ToNumerics());
+        _groundY = _death is null ? feet.Y + _p.Ground.Distance() - 30f : null;
+    }
+
+    public override void _Process(double delta)
+    {
+        float f = (float)Engine.GetPhysicsInterpolationFraction();
+        _v = _velocity.At(f).ToGodot();
+        // The ground stays put in the world: measure it from the drawn (interpolated) feet, not the last tick.
+        _groundBelow = _groundY - _feet.At(f).Y;
+        if (!Frozen) Animate((float)delta);
+        QueueRedraw();
+    }
+
+    private void Animate(float dt)
+    {
         _time += dt;
-        float speed = MathF.Abs(_p.Velocity.X);
-        if (_p.Motor.IsClimbing) _runPhase += MathF.Abs(_p.Velocity.Y) * dt * 0.045f;
+        float speed = MathF.Abs(_v.X);
+        if (_p.Motor.IsClimbing) _runPhase += MathF.Abs(_v.Y) * dt * 0.045f;
         else _runPhase += speed * dt * 0.032f;
         _flip = MathF.Max(0f, _flip - dt * 3.2f);
         _squash.Update(dt);
 
         bool onFloor = _p.IsOnFloor();
         bool alive = _death is null;
-        float leanTarget = alive && !_p.Motor.IsClimbing ? Mathf.Clamp(_p.Velocity.X * _p.Facing / 420f, -1f, 1f) * (onFloor ? 0.1f : 0.06f) : 0f;
+        float leanTarget = alive && !_p.Motor.IsClimbing ? Mathf.Clamp(_v.X * _p.Facing / 420f, -1f, 1f) * (onFloor ? 0.1f : 0.06f) : 0f;
         _lean = Mathf.Lerp(_lean, leanTarget, 1f - MathF.Exp(-dt * 12f));
 
         _blinkIn -= dt;
@@ -112,7 +154,6 @@ public partial class PlayerVisual : Node2D
             if (alive && onFloor && speed > 200f) Fx?.Dust(_p.GlobalPosition + new Vector2(-_p.Facing * 10f, 0f), 2, -_p.Facing, 0.75f);
         }
 
-        _groundBelow = alive ? _p.Ground.Distance() - 30f : null;
         _respawnPop = MathF.Max(0f, _respawnPop - dt * 4f);
         if (_defuseT >= 0f)
         {
@@ -122,7 +163,6 @@ public partial class PlayerVisual : Node2D
 
         if (_death is not null) _deathT += dt;
         Modulate = Invulnerable && _death is null && (int)(_time * 14f) % 2 == 0 ? new Color(1, 1, 1, 0.35f) : Colors.White;
-        QueueRedraw();
     }
 
     public override void _Draw()
@@ -135,7 +175,7 @@ public partial class PlayerVisual : Node2D
 
         _tint = c => c;
         int f = _p.Facing;
-        var v = _p.Velocity;
+        var v = _v;
         bool onFloor = _p.IsOnFloor();
         float sx = 1f, sy = 1f;
         if (!onFloor && !_p.Motor.IsClimbing)
@@ -183,7 +223,7 @@ public partial class PlayerVisual : Node2D
 
     private void DrawBody(bool onFloor)
     {
-        var v = _p.Velocity;
+        var v = _v;
         bool climbing = _p.Motor.IsClimbing;
         bool running = onFloor && MathF.Abs(v.X) > 30f;
         bool defusing = _defuseT >= 0f;
@@ -545,7 +585,7 @@ public partial class PlayerVisual : Node2D
         }
         else if (!onFloor)
         {
-            float r = _p.Velocity.Y > 400f ? 6.8f : 5.0f;
+            float r = _v.Y > 400f ? 6.8f : 5.0f;
             Toon.Ellipse(this, m, new Vector2(r * 0.85f, r), Palette.Mouth, 2.0f);
             this.SpanColoredPolygon(Toon.EllipsePoints(stackalloc Vector2[8],m + new Vector2(0f, r * 0.45f), new Vector2(r * 0.55f, r * 0.32f)), Palette.Pink);
         }

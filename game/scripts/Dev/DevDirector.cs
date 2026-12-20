@@ -1,5 +1,7 @@
 using EddyBoomOver.Core.Diagnostics;
+using EddyBoomOver.Core.Timing;
 using EddyBoomOver.Core.Enemies;
+using EddyBoomOver.Core.Fx;
 using EddyBoomOver.Core.Input;
 using EddyBoomOver.Core.Player;
 using EddyBoomOver.Core.Progress;
@@ -80,6 +82,9 @@ public partial class DevDirector : Node
     {
         for (int i = 0; i < n; i++) await ToSignal(GetTree(), SceneTree.SignalName.PhysicsFrame);
     }
+
+    /// <summary>Scenario waits were authored in 60 Hz ticks: keep the same duration at any tick rate (PF-11).</summary>
+    private Task Ticks60(int n) => Seconds(n / 60f);
 
     private Task Seconds(float s) => Frames(Math.Max(1, (int)MathF.Ceiling(s * Engine.PhysicsTicksPerSecond)));
 
@@ -164,12 +169,14 @@ public partial class DevDirector : Node
         // PF-09: nothing changes in the HUD while standing still: its static panel is not redrawn.
         chomperDraws = 0;
         hudStatic.Draw += () => hudStaticDraws++;
-        await Frames(30);
+        await Ticks60(30);
         Check("PF-05 off-screen node not redrawn", chomperDraws == 0, $"draws={chomperDraws}");
         Check("PF-09 static HUD not redrawn when unchanged", hudStaticDraws == 0, $"draws={hudStaticDraws}");
         var baked = _w.GetNode<BackgroundNode>("Background").BakedLayers;
         Check("PF-07 static backdrop layers baked once", baked.Count == 3 &&
             baked.All(v => v.RenderTargetUpdateMode is SubViewport.UpdateMode.Once or SubViewport.UpdateMode.Disabled), $"baked={baked.Count}");
+
+        await CheckSmoothJumpAnimation();
 
         await HoldUntil(Move(1f), () => false, 0.5f);
         Check("PM-01 runs right", P.Feet.X > l.PlayerSpawn.X + 150f, $"x={P.Feet.X:0}");
@@ -177,24 +184,24 @@ public partial class DevDirector : Node
         await CheckTeleportNotInterpolated();
 
         Teleport(280f, 1500f);
-        await Frames(3);
+        await Ticks60(3);
         Check("CH-01 golden kitten", _w.Tally.GoldenKittens >= 1, $"n={_w.Tally.GoldenKittens}");
 
         Teleport(430f, 1500f);
-        await Frames(3);
+        await Ticks60(3);
         Check("CH-03 defuse kit", _w.Tally.DefuseKits == 1, $"kits={_w.Tally.DefuseKits}");
 
         var cat0 = Cat(0);
         Teleport(cat0.Model.Position.X - 100f, 1500f, 1);
         Hold(DefuseIn, 0.05f);
-        await Frames(4);
+        await Ticks60(4);
         Check("CB-08 defuse with kit", cat0.Model.State == BombCatState.Defused && _w.Tally.Defused == 1, $"state={cat0.Model.State}");
 
         var cat1 = Cat(1);
         int deaths = _w.Lives.DeathCount;
         Teleport(cat1.Model.Position.X - 90f, cat1.Model.Position.Y, 1);
         Hold(Attack, 0.05f);
-        await Frames(10);
+        await Ticks60(10);
         Check("CB-07 bat launches cat", cat1.Model.State is BombCatState.Batted or BombCatState.Exploded, $"state={cat1.Model.State}");
         await Until(() => cat1.Model.State == BombCatState.Exploded, 4f);
         Check("CB-07 batted cat explodes", cat1.Model.State == BombCatState.Exploded);
@@ -202,9 +209,9 @@ public partial class DevDirector : Node
 
         var tnt = _w.Nodes.Tnts[0];
         Teleport(tnt.Model.Position.X - 70f, tnt.Model.Position.Y, 1);
-        await Frames(2);
+        await Ticks60(2);
         Hold(Attack, 0.05f);
-        await Frames(10);
+        await Ticks60(10);
         Check("CB-10 bat primes TNT", tnt.Model.State == TntState.Primed, $"state={tnt.Model.State}");
         Teleport(2650f, 1500f, -1);
         await Until(() => tnt.Model.State == TntState.Exploded, 2f);
@@ -217,7 +224,7 @@ public partial class DevDirector : Node
         await Until(() => _w.Lives.IsDead, 2f);
         Check("DR-08 toxic pit kills", _w.Lives.LastCause == DeathCause.Toxic && _w.Lives.DeathCount == deaths + 1, $"cause={_w.Lives.LastCause}");
         await Until(() => !_w.Lives.IsDead, 2f);
-        await Frames(2);
+        await Ticks60(2);
         Check("DR-02 instant respawn at checkpoint", NVec.Distance(P.Feet, _w.Lives.RespawnPoint) < 10f && !P.IsDead, $"feet={P.Feet} rp={_w.Lives.RespawnPoint}");
         Check("CH-07 collectibles kept", _w.Tally.GoldenKittens >= 1 && _w.Tally.Defused == 1);
 
@@ -229,12 +236,46 @@ public partial class DevDirector : Node
         await Until(() => !_w.Lives.IsDead, 2f);
 
         Teleport(l.Exit.X - 60f, l.Exit.Y);
-        await Frames(5);
+        await Ticks60(5);
         Check("VS-10 exit completes level", _w.IsComplete);
 
         GD.Print($"[selftest] {_checks - _failures.Count}/{_checks} passed");
         if (_failures.Count > 0) GD.PrintErr($"[selftest] FAILED: {string.Join(", ", _failures)}");
         GetTree().Quit(_failures.Count == 0 ? 0 : 1);
+    }
+
+    /// <summary>
+    /// PF-11: physics runs at the selected tick rate. PF-10: during a double jump the spin advances on
+    /// every rendered frame, not only on physics ticks (headless renders faster than the tick rate).
+    /// </summary>
+    private async Task CheckSmoothJumpAnimation()
+    {
+        var args = OS.GetCmdlineUserArgs();
+        int hz = TickRate.Select(args, FxQuality.Select(args, Engine.GetArchitectureName()));
+        Check("PF-11 physics tick rate", Engine.PhysicsTicksPerSecond == hz && Engine.MaxPhysicsStepsPerFrame == TickRate.MaxStepsPerFrame(hz),
+            $"hz={Engine.PhysicsTicksPerSecond} steps={Engine.MaxPhysicsStepsPerFrame}");
+
+        Hold(JumpWhile(0f), 0.05f);
+        await Seconds(0.3f);
+        Hold(JumpWhile(0f), 0.05f);
+        await Until(() => P.Visual.FlipProgress > 0f, 0.3f);
+
+        int frames = 0, changed = 0;
+        ulong ticks0 = Engine.GetPhysicsFrames();
+        float last = P.Visual.FlipProgress;
+        while (P.Visual.FlipProgress > 0.05f && frames < 120)
+        {
+            await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+            frames++;
+            if (P.Visual.FlipProgress != last) changed++;
+            last = P.Visual.FlipProgress;
+        }
+
+        ulong ticks = Engine.GetPhysicsFrames() - ticks0;
+        Check("PF-10 jump animation advances every rendered frame", frames >= 5 && changed >= frames - 1,
+            $"frames={frames} changed={changed} ticks={ticks}");
+        Release();
+        await Until(P.IsOnFloor, 2f);
     }
 
     /// <summary>PF-02: the frame right after a teleport already shows the camera at its destination.</summary>
@@ -247,7 +288,7 @@ public partial class DevDirector : Node
         var vp = GetViewport();
         var shown = vp.CanvasTransform.AffineInverse() * (vp.GetVisibleRect().Size * 0.5f);
         Check("PF-02 teleport not interpolated", shown.DistanceTo(target) < 40f, $"shown={shown} target={target}");
-        await Frames(2);
+        await Ticks60(2);
     }
 
     // ================================================================= screenshots
@@ -266,10 +307,10 @@ public partial class DevDirector : Node
         Teleport(Cat(0).Model.Position.X - 105f, 1500f, 1);
         Hold(Attack, 0.05f);
         await Until(() => P.Swing.IsHitboxActive && Cat(0).Model.State == BombCatState.Batted, 1f);
-        await Frames(3);
+        await Ticks60(3);
         await Shot(dir, "03-whack.png");
         await Until(() => Cat(0).Model.State == BombCatState.Exploded, 3f);
-        await Frames(4);
+        await Ticks60(4);
         await Shot(dir, "04-boum.png");
         await Alive();
 
@@ -304,7 +345,7 @@ public partial class DevDirector : Node
 
         // Pause & level complete overlays.
         GetTree().Paused = true;
-        await Frames(2);
+        await Ticks60(2);
         await Shot(dir, "09-pause.png");
         GetTree().Paused = false;
         Teleport(_w.Layout.Exit.X - 300f, _w.Layout.Exit.Y, 1);
@@ -330,7 +371,7 @@ public partial class DevDirector : Node
         await Shot(dir, "a2-jump.png");
         Release();
         await Until(() => P.IsOnFloor(), 2f);
-        await Frames(3);
+        await Ticks60(3);
         await Shot(dir, "a3-land.png");
 
         // Lit Chat-Bombe, then the whack with its smear, sparks and fire trail.
@@ -341,9 +382,9 @@ public partial class DevDirector : Node
         Teleport(Cat(0).Model.Position.X - 105f, 1500f, 1);
         Hold(Attack, 0.05f);
         await Until(() => Cat(0).Model.State == BombCatState.Batted, 1f);
-        await Frames(2);
+        await Ticks60(2);
         await Shot(dir, "b2-whack.png");
-        await Frames(9);
+        await Ticks60(9);
         await Shot(dir, "b3-fire-trail.png");
         await Until(() => Cat(0).Model.State == BombCatState.Exploded, 3f);
         await Alive();
@@ -366,7 +407,7 @@ public partial class DevDirector : Node
         await Alive();
         var tnt = _w.Nodes.Tnts[0];
         Teleport(tnt.Model.Position.X - 70f, tnt.Model.Position.Y, 1);
-        await Frames(2);
+        await Ticks60(2);
         Hold(Attack, 0.05f);
         await Until(() => tnt.Model.State == TntState.Primed, 1f);
         await Seconds(0.3f);
@@ -403,7 +444,7 @@ public partial class DevDirector : Node
     {
         if (P.IsDead) await Until(() => !P.IsDead, 2f);
         if (NVec.Distance(P.Feet, new NVec(x, y)) > 320f) Teleport(x, y);
-        await Frames(1);
+        await Ticks60(1);
     }
 
     private async Task PerfBench(string file)
