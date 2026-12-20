@@ -71,3 +71,49 @@ public class FrameStatsTests
         Assert.False(over.WithinAllocBudget);
     }
 }
+
+/// <summary>Spec 011 — PF-16 : temps d'image à l'horloge murale et ralenti rapporté.</summary>
+public class FrameStatsWallClockTests
+{
+    [Fact]
+    public void PF16_Slowdown_is_the_share_of_real_time_not_simulated()
+    {
+        var stats = new FrameStats();
+        // Real frames of 200 ms, but Godot caps the catch-up at ~66.7 ms of game time.
+        for (int i = 0; i < 10; i++) stats.Add(frameMs: 200f, cpuMs: 10f, allocBytes: 0, gameMs: 200f / 3f);
+
+        Assert.Equal(200f, stats.AvgFrameMs, 3);
+        Assert.Equal(5f, stats.RealFps, 3);
+        Assert.Equal(66.67f, stats.SlowdownPercent, 1);
+    }
+
+    [Fact]
+    public void PF16_Without_game_time_there_is_no_slowdown()
+    {
+        var stats = new FrameStats();
+        stats.Add(16.7f, 4f, 0);
+        stats.Add(16.7f, 4f, 0);
+        Assert.Equal(0f, stats.SlowdownPercent, 3);
+        Assert.Equal(1000f / 16.7f, stats.RealFps, 2);
+    }
+
+    [Fact]
+    public void PF16_Summary_uses_invariant_decimal_point_and_reports_slowdown()
+    {
+        var previous = System.Globalization.CultureInfo.CurrentCulture;
+        try
+        {
+            System.Globalization.CultureInfo.CurrentCulture = new System.Globalization.CultureInfo("fr-FR");
+            var stats = new FrameStats();
+            stats.Add(20.5f, 4f, 0, gameMs: 10.25f);
+            var s = stats.Summary();
+            Assert.Contains("avg=20.50ms", s);
+            Assert.Contains("slowdown=50.0%", s);
+            Assert.Contains("fps=48.8", s);
+        }
+        finally
+        {
+            System.Globalization.CultureInfo.CurrentCulture = previous;
+        }
+    }
+}

@@ -5,22 +5,22 @@ using EddyBoomOver.Core.Timing;
 
 namespace EddyBoomOver.Core.Tests.Timing;
 
-/// <summary>Spec 011 — PF-11 : physique 120 Hz sur PC, 60 Hz sur Pi, sans changer le ressenti du saut.</summary>
+/// <summary>Spec 011 — PF-11 / PF-17 : physique 60 Hz partout (forçable), sans changer le ressenti du saut.</summary>
 public class TickRateTests
 {
     [Fact]
-    public void PF11_Pc_runs_physics_at_120_hz_and_pi_at_60()
+    public void PF17_Physics_runs_at_60_hz_on_pc_and_pi()
     {
-        Assert.Equal(120, TickRate.Select([], FxQuality.High));
+        Assert.Equal(60, TickRate.Select([], FxQuality.High));
         Assert.Equal(60, TickRate.Select([], FxQuality.Low));
     }
 
     [Theory]
     [InlineData("--physics-hz=144", 144)]
-    [InlineData("--physics-hz=60", 60)]
-    [InlineData("--physics-hz=5", 120)]      // hors bornes : ignoré
-    [InlineData("--physics-hz=abc", 120)]    // invalide : ignoré
-    public void PF11_Command_line_overrides_the_tick_rate(string arg, int expected)
+    [InlineData("--physics-hz=120", 120)]
+    [InlineData("--physics-hz=5", 60)]      // hors bornes : ignoré
+    [InlineData("--physics-hz=abc", 60)]    // invalide : ignoré
+    public void PF17_Command_line_overrides_the_tick_rate(string arg, int expected)
         => Assert.Equal(expected, TickRate.Select([arg], FxQuality.High));
 
     [Theory]
