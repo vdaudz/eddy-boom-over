@@ -42,4 +42,12 @@ public class ProjectContractTests
         var project = RepoFile("game", "project.godot");
         Assert.Contains("common/physics_interpolation=true", project);
     }
+
+    [Fact]
+    public void PF12_Physics_jitter_fix_is_disabled_with_interpolation()
+    {
+        // Godot : « physics_jitter_fix doit valoir 0 quand l'interpolation physique est active ».
+        var project = RepoFile("game", "project.godot");
+        Assert.Contains("common/physics_jitter_fix=0.0", project);
+    }
 }
