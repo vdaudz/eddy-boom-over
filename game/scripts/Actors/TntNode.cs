@@ -65,26 +65,32 @@ public partial class TntNode : Node2D
         DrawRect(new Rect2(o + new Vector2(0f, s * 0.82f), new Vector2(s, s * 0.18f)), Palette.Ink with { A = 0.18f });
         DrawRect(new Rect2(o, new Vector2(s, 5f)), Palette.White with { A = 0.22f });
         // Frame + corner nails.
-        DrawRect(new Rect2(o + new Vector2(5f, 5f), new Vector2(s - 10f, s - 10f)), Palette.CrateDark, false, 5f);
+        DrawRect(new Rect2(o + new Vector2(5f, 5f), new Vector2(s - 10f, s - 10f)), Palette.CrateDark, false, 3.6f);
         foreach (var n in (Vector2[])[new(7f, 7f), new(s - 7f, 7f), new(7f, s - 7f), new(s - 7f, s - 7f)])
         {
-            DrawCircle(o + n, 3f, Palette.Ink);
-            DrawCircle(o + n + new Vector2(-0.6f, -0.6f), 1.3f, Palette.Metal);
+            DrawCircle(o + n, 2.8f, Palette.Ink);
+            DrawCircle(o + n + new Vector2(-0.6f, -0.6f), 1.2f, Palette.Metal);
         }
 
-        Toon.Closed(this, [o, o + new Vector2(s, 0f), o + new Vector2(s, s), o + new Vector2(0f, s)], Palette.Ink, 5f);
-        // Label.
+        Toon.Closed(this, [o, o + new Vector2(s, 0f), o + new Vector2(s, s), o + new Vector2(0f, s)], Palette.Ink, 2.8f);
+        // Label with subtle brass rivets.
         var label = new Rect2(o + new Vector2(8f, s * 0.32f), new Vector2(s - 16f, s * 0.36f));
-        Toon.Rect(this, label, Palette.TntRed, 3f);
+        Toon.Rect(this, label, Palette.TntRed, 2.2f);
         DrawRect(new Rect2(label.Position, new Vector2(label.Size.X, 4f)), Palette.White with { A = 0.25f });
-        Toon.Text(this, o + new Vector2(s / 2f, s * 0.62f), "TNT", 24, Palette.White, 6, HorizontalAlignment.Center, s);
+        DrawCircle(label.Position + new Vector2(5f, 5f), 1.6f, Palette.Ink);
+        DrawCircle(new Vector2(label.End.X - 5f, label.Position.Y + 5f), 1.6f, Palette.Ink);
+        Toon.Text(this, o + new Vector2(s / 2f, s * 0.62f), "TNT", 24, Palette.White, 5, HorizontalAlignment.Center, s);
         if (primed)
         {
+            var cap = o + new Vector2(s * 0.6f, 0f);
             var tip = o + new Vector2(s * 0.7f, -16f);
-            Toon.Polyline(this, [o + new Vector2(s * 0.6f, 0f), tip], 4f, Palette.Fuse, 2.5f);
-            Toon.Poly(this, Toon.Star(tip, 15f, 6f, 6, _time * 12f), Palette.SparkHot, 2.5f);
-            Toon.Poly(this, Toon.Star(tip, 9f, 4f, 5, -_time * 16f), Palette.Spark, 0f);
-            DrawCircle(tip, 3.5f, Palette.White);
+            Toon.Rect(this, new Rect2(cap + new Vector2(-6f, -4f), new Vector2(12f, 7f)), Palette.FuseCap, 2.0f);
+            Toon.Polyline(this, [cap + new Vector2(0f, -2f), tip], 4.2f, Palette.Fuse, 1.8f);
+            Toon.Glow(this, tip, 34f, Palette.Spark with { A = 0.4f });
+            Toon.Poly(this, Toon.Star(tip, 17f, 5.5f, 8, _time * 12f), Palette.SparkHot, 1.8f);
+            Toon.Poly(this, Toon.Star(tip, 10.5f, 3.8f, 6, -_time * 16f), Palette.Spark, 0f);
+            DrawCircle(tip, 4f, Palette.ExplosionCore);
+            DrawCircle(tip, 2.2f, Palette.White);
         }
 
         DrawSetTransform(Vector2.Zero, 0f, Vector2.One);

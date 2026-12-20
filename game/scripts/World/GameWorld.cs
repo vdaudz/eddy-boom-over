@@ -75,6 +75,7 @@ public partial class GameWorld : Node2D
         CameraLogic.Snap(Player.Center, 1);
         _camera.Position = CameraLogic.Position.ToGodot();
 
+        AddChild(new SwampAtmosphereLayer());
         AddChild(new Hud(this));
         AddChild(new GameFlow(this));
         DevDirector.AttachIfRequested(this);

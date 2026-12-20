@@ -5,7 +5,7 @@ namespace EddyBoomOver.Game.Render;
 /// <summary>Drawing helpers: every shape gets a thick black outline (cartoon ink).</summary>
 public static class Toon
 {
-    public const float Outline = 4.5f;
+    public const float Outline = 2.8f;
 
     private static Font? _font;
 
@@ -208,6 +208,247 @@ public static class Toon
         query.Exclude = [self.GetRid()];
         var hit = space.IntersectRay(query);
         return hit.Count == 0 ? null : hit["position"].AsVector2().Y - from.Y;
+    }
+
+    /// <summary>Vertical gradient filled rectangle via vertex colors (GL Compatibility safe).</summary>
+    public static void GradientRect(CanvasItem c, Rect2 r, Color top, Color bottom)
+    {
+        c.DrawPolygon(
+            [r.Position, r.Position + new Vector2(r.Size.X, 0f), r.End, r.Position + new Vector2(0f, r.Size.Y)],
+            [top, top, bottom, bottom]);
+    }
+
+    /// <summary>
+    /// Hand-hewn beveled stone block: slightly chamfered octagon, top lit lip, bottom/right shadow,
+    /// micro surface grain, and crisp ink outline.
+    /// </summary>
+    public static void BeveledStone(CanvasItem c, Rect2 r, Color fill, float outlineWidth, int seed)
+    {
+        float ch = MathF.Min(6f, MathF.Min(r.Size.X, r.Size.Y) * 0.22f);
+        float j0 = (Hash(seed, 1) - 0.5f) * 2f;
+        float j1 = (Hash(seed, 2) - 0.5f) * 2f;
+        float j2 = (Hash(seed, 3) - 0.5f) * 2f;
+        float j3 = (Hash(seed, 4) - 0.5f) * 2f;
+
+        Vector2[] pts =
+        [
+            new(r.Position.X + ch + j0, r.Position.Y),
+            new(r.End.X - ch + j1, r.Position.Y),
+            new(r.End.X, r.Position.Y + ch + j2),
+            new(r.End.X, r.End.Y - ch + j3),
+            new(r.End.X - ch - j0, r.End.Y),
+            new(r.Position.X + ch - j1, r.End.Y),
+            new(r.Position.X, r.End.Y - ch - j2),
+            new(r.Position.X, r.Position.Y + ch - j3),
+        ];
+
+        c.DrawColoredPolygon(pts, fill);
+
+        // Soft top highlight lip.
+        float lip = MathF.Min(7f, r.Size.Y * 0.24f);
+        c.DrawColoredPolygon(
+            [
+                new(r.Position.X + ch, r.Position.Y + 1.5f),
+                new(r.End.X - ch, r.Position.Y + 1.5f),
+                new(r.End.X - 3f, r.Position.Y + lip),
+                new(r.Position.X + 3f, r.Position.Y + lip),
+            ],
+            fill.Lightened(0.18f) with { A = 0.72f });
+
+        // Bottom & right beveled shade.
+        float sh = MathF.Min(8f, r.Size.Y * 0.26f);
+        c.DrawColoredPolygon(
+            [
+                new(r.Position.X + 3f, r.End.Y - sh),
+                new(r.End.X - 3f, r.End.Y - sh),
+                new(r.End.X - ch, r.End.Y - 1.5f),
+                new(r.Position.X + ch, r.End.Y - 1.5f),
+            ],
+            fill.Darkened(0.24f) with { A = 0.75f });
+
+        // Subtle right side shadow.
+        float rs = MathF.Min(6f, r.Size.X * 0.14f);
+        c.DrawColoredPolygon(
+            [
+                new(r.End.X - rs, r.Position.Y + lip),
+                new(r.End.X - 1.5f, r.Position.Y + ch),
+                new(r.End.X - 1.5f, r.End.Y - ch),
+                new(r.End.X - rs, r.End.Y - sh),
+            ],
+            fill.Darkened(0.16f) with { A = 0.5f });
+
+        // Micro speckles / weathering.
+        int specks = r.Size.X > 65f ? 3 : 1;
+        for (int i = 0; i < specks; i++)
+        {
+            float sx = r.Position.X + 8f + Hash(seed + i * 7, 9) * MathF.Max(4f, r.Size.X - 16f);
+            float sy = r.Position.Y + 8f + Hash(seed + i * 11, 10) * MathF.Max(4f, r.Size.Y - 16f);
+            float sr = 1.5f + Hash(seed + i * 13, 11) * 2.2f;
+            var sc = i % 2 == 0 ? fill.Darkened(0.22f) : fill.Lightened(0.14f);
+            c.DrawCircle(new Vector2(sx, sy), sr, sc with { A = 0.45f });
+        }
+
+        if (outlineWidth > 0f) Closed(c, pts, Palette.Ink with { A = 0.85f }, outlineWidth);
+    }
+
+    /// <summary>3-tone rounded moss cushion with soft highlight lobe and optional ink border.</summary>
+    public static void MossClump(CanvasItem c, Vector2 center, float width, float height, Color main, Color dark, Color light, float outline)
+    {
+        float hw = width * 0.5f;
+        float hh = height * 0.5f;
+        var basePts = new Vector2[]
+        {
+            center + new Vector2(-hw, 0f),
+            center + new Vector2(-hw * 0.72f, -hh * 0.9f),
+            center + new Vector2(-hw * 0.25f, -hh * 1.1f),
+            center + new Vector2(hw * 0.25f, -hh * 1.0f),
+            center + new Vector2(hw * 0.76f, -hh * 0.82f),
+            center + new Vector2(hw, 0f),
+            center + new Vector2(hw * 0.65f, hh * 0.72f),
+            center + new Vector2(0f, hh * 0.95f),
+            center + new Vector2(-hw * 0.68f, hh * 0.68f),
+        };
+        c.DrawColoredPolygon(basePts, dark);
+        c.DrawColoredPolygon(EllipsePoints(center + new Vector2(0f, -hh * 0.14f), new Vector2(hw * 0.9f, hh * 0.82f), 14), main);
+        c.DrawColoredPolygon(EllipsePoints(center + new Vector2(-hw * 0.2f, -hh * 0.45f), new Vector2(hw * 0.48f, hh * 0.34f), 10), light with { A = 0.72f });
+        if (outline > 0f) Closed(c, basePts, Palette.Ink with { A = 0.85f }, outline);
+    }
+
+    /// <summary>Converts pure Core System.Numerics vectors to Godot Vector2 array.</summary>
+    public static Vector2[] ToGodot(ReadOnlySpan<System.Numerics.Vector2> src)
+    {
+        var dst = new Vector2[src.Length];
+        for (int i = 0; i < src.Length; i++) dst[i] = new Vector2(src[i].X, src[i].Y);
+        return dst;
+    }
+
+    /// <summary>
+    /// Draws a smooth tapered stroke (horn, tail, limb, stem, tentacle) using guaranteed-valid
+    /// quad strips for the fill so tight curves never fail Godot polygon triangulation.
+    /// </summary>
+    public static void TaperedStroke(CanvasItem c, Vector2[] spine, float wStart, float wEnd, Color fill,
+        Color? highlight = null, Color? shade = null, float outline = Outline)
+    {
+        if (spine.Length < 2) return;
+        if (outline > 0f) TaperedOutline(c, spine, wStart, wEnd, outline, Palette.Ink);
+        TaperedFill(c, spine, wStart, wEnd, fill, highlight, shade);
+    }
+
+    /// <summary>Outline-only pass for seamless multi-branch trees (draw all outlines before fills).</summary>
+    public static void TaperedOutline(CanvasItem c, Vector2[] spine, float wStart, float wEnd, float outline, Color ink)
+    {
+        int n = spine.Length;
+        if (n < 2 || outline <= 0f) return;
+        for (int i = 0; i < n - 1; i++)
+        {
+            float t = (i + 0.5f) / MathF.Max(1, n - 1);
+            float w = Mathf.Lerp(wStart, wEnd, t) + outline * 2f;
+            c.DrawLine(spine[i], spine[i + 1], ink, w, true);
+            c.DrawCircle(spine[i], w * 0.5f, ink);
+        }
+
+        c.DrawCircle(spine[^1], wEnd * 0.5f + outline, ink);
+    }
+
+    /// <summary>Fill/shade/highlight pass for seamless multi-branch trees (zero internal seam caps).</summary>
+    public static void TaperedFill(CanvasItem c, Vector2[] spine, float wStart, float wEnd, Color fill,
+        Color? highlight = null, Color? shade = null)
+    {
+        int n = spine.Length;
+        if (n < 2) return;
+
+        var numSpine = new System.Numerics.Vector2[n];
+        for (int i = 0; i < n; i++) numSpine[i] = new System.Numerics.Vector2(spine[i].X, spine[i].Y);
+        var ribbon = EddyBoomOver.Core.Geometry.OrganicShape.TaperedRibbon(numSpine, wStart, wEnd);
+        var left = new Vector2[n];
+        var right = new Vector2[n];
+        for (int i = 0; i < n; i++)
+        {
+            left[i] = new Vector2(ribbon[i].X, ribbon[i].Y);
+            right[i] = new Vector2(ribbon[n * 2 - 1 - i].X, ribbon[n * 2 - 1 - i].Y);
+        }
+
+        for (int i = 0; i < n - 1; i++)
+        {
+            float t = (i + 0.5f) / MathF.Max(1, n - 1);
+            float w = Mathf.Lerp(wStart, wEnd, t);
+            c.DrawLine(spine[i], spine[i + 1], fill, MathF.Max(1f, w), true);
+            c.DrawCircle(spine[i], MathF.Max(0.5f, w * 0.5f), fill);
+        }
+
+        c.DrawCircle(spine[^1], MathF.Max(0.5f, wEnd * 0.5f), fill);
+
+        if (shade is { } sh)
+        {
+            for (int i = 0; i < n - 1; i++)
+            {
+                float t = (i + 0.5f) / MathF.Max(1, n - 1);
+                float w = MathF.Max(1f, Mathf.Lerp(wStart, wEnd, t) * 0.34f);
+                var a = spine[i].Lerp(right[i], 0.58f);
+                var b = spine[i + 1].Lerp(right[i + 1], 0.58f);
+                c.DrawLine(a, b, sh, w, true);
+            }
+        }
+
+        if (highlight is { } hl)
+        {
+            int end = Math.Max(2, n - 1);
+            for (int i = 0; i < end - 1; i++)
+            {
+                float t = (i + 0.5f) / MathF.Max(1, n - 1);
+                float w = MathF.Max(0.8f, Mathf.Lerp(wStart, wEnd, t) * 0.22f);
+                var a = spine[i].Lerp(left[i], 0.52f);
+                var b = spine[i + 1].Lerp(left[i + 1], 0.52f);
+                c.DrawLine(a, b, hl, w, true);
+            }
+        }
+    }
+
+    /// <summary>Delicate diagonal comic-book ink hatching across a rectangular area.</summary>
+    public static void HatchLines(CanvasItem c, Vector2 origin, Vector2 size, int count, float angle, Color color, float width = 1.3f)
+    {
+        if (count <= 0 || size.X < 4f || size.Y < 4f) return;
+        var dir = Vector2.FromAngle(angle);
+        var step = size.X / (count + 1);
+        for (int i = 1; i <= count; i++)
+        {
+            float sx = origin.X + step * i;
+            float sy = origin.Y + 3f;
+            float len = MathF.Min(size.Y - 6f, 14f + (i % 3) * 4f);
+            var a = new Vector2(sx, sy);
+            var b = a + dir * len;
+            b = new Vector2(Mathf.Clamp(b.X, origin.X + 2f, origin.X + size.X - 2f),
+                Mathf.Clamp(b.Y, origin.Y + 2f, origin.Y + size.Y - 2f));
+            c.DrawLine(a, b, color, width, true);
+        }
+    }
+
+    /// <summary>Soft layered scalloped foliage cluster (organic painterly canopy, zero boxy edges).</summary>
+    public static void OrganicLeafSpray(CanvasItem c, Vector2 center, float rx, float ry, float rot, Color fill, Color shade, Color? outline = null, int seed = 0)
+    {
+        const int n = 18;
+        var pts = new Vector2[n];
+        float p0 = Hash(seed, 1) * Mathf.Tau;
+        for (int i = 0; i < n; i++)
+        {
+            float a = Mathf.Tau * i / n;
+            float lobe = 1f + 0.13f * MathF.Sin(a * 5f + p0) + 0.06f * MathF.Sin(a * 9f + p0 * 1.7f) + 0.05f * (Hash(seed + i, 3) - 0.5f);
+            pts[i] = center + new Vector2(Mathf.Cos(a) * rx * lobe, Mathf.Sin(a) * ry * lobe).Rotated(rot);
+        }
+
+        if (outline is { } ink)
+        {
+            var outPts = new Vector2[n];
+            for (int i = 0; i < n; i++)
+                outPts[i] = center + (pts[i] - center) * 1.07f;
+            c.DrawColoredPolygon(outPts, ink);
+        }
+
+        c.DrawColoredPolygon(pts, shade);
+        var lit = new Vector2[n];
+        for (int i = 0; i < n; i++)
+            lit[i] = center + new Vector2(-rx * 0.08f, -ry * 0.18f) + (pts[i] - center) * 0.85f;
+        c.DrawColoredPolygon(lit, fill);
     }
 
     /// <summary>Deterministic hash noise in [0,1).</summary>

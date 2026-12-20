@@ -78,56 +78,101 @@ public partial class OctopusNode : Node2D
 
         if (h <= 0.01f) return;
 
-        // Tentacles.
+        // Concentric surface ripple ellipses around the emerging mantle and tentacles.
+        float ripPulse = 0.5f + 0.5f * MathF.Sin(_time * 3.2f);
+        for (int r = 0; r < 3; r++)
+        {
+            float k = ((_time * 0.45f + r / 3f) % 1f);
+            float rx = 104f + k * 54f;
+            float ry = 10f + k * 6f;
+            var ripPts = Toon.EllipsePoints(new Vector2(0f, 18f), new Vector2(rx, ry), 28);
+            Toon.Closed(this, ripPts, Palette.AcidFoam with { A = (1f - k) * 0.55f * h }, 2.2f - k * 1.1f);
+        }
+        foreach (float tx in TentacleX)
+        {
+            var tRip = Toon.EllipsePoints(new Vector2(tx, 20f), new Vector2(20f + ripPulse * 6f, 4.5f), 16);
+            Toon.Closed(this, tRip, Palette.AcidFoam with { A = 0.42f * h }, 1.6f);
+        }
+
+        // Smooth tapered tentacles curling naturally into integrated spiral tips.
         float[] xs = TentacleX;
         for (int t = 0; t < xs.Length; t++)
         {
             float len = Octopus.Reach * h * (t is 1 or 2 ? 1f : 0.82f);
-            var pts = new Vector2[10];
-            for (int i = 0; i < pts.Length; i++)
+            float side = t < 2 ? -1f : 1f;
+            var spine = new Vector2[15];
+            for (int i = 0; i < 11; i++)
             {
-                float k = i / (float)(pts.Length - 1);
+                float k = i / 10f;
                 float wave = MathF.Sin(_time * 7f + t * 1.3f + k * 4f) * 18f * k;
-                pts[i] = new Vector2(xs[t] + wave + (t < 2 ? -1f : 1f) * 22f * k * k, 30f - len * k);
+                spine[i] = new Vector2(xs[t] + wave + side * 22f * k * k, 30f - len * k);
             }
 
-            // Ink pass then fill pass, so the tapering segments merge into one clean silhouette.
-            float side = t < 2 ? 1f : -1f;
-            for (int pass = 0; pass < 2; pass++)
-                for (int i = 0; i < pts.Length - 1; i++)
-                {
-                    float w = Mathf.Lerp(30f, 8f, i / (float)(pts.Length - 1));
-                    float grow = pass == 0 ? 8f : 0f;
-                    var col = pass == 0 ? Palette.Ink : Palette.Octopus;
-                    DrawLine(pts[i], pts[i + 1], col, w + grow, true);
-                    DrawCircle(pts[i], (w + grow) * 0.5f, col);
-                    DrawCircle(pts[i + 1], (w + grow) * 0.5f, col);
-                }
-
-            for (int i = 0; i < pts.Length - 1; i++)
+            // Integrated spiral tip continuation.
+            var tipBase = spine[10];
+            for (int i = 1; i <= 4; i++)
             {
-                float w = Mathf.Lerp(30f, 8f, i / (float)(pts.Length - 1));
-                // Dark outer side, glossy streak, pale suckers on the inner side.
-                DrawLine(pts[i] + new Vector2(-side * w * 0.3f, 0f), pts[i + 1] + new Vector2(-side * w * 0.3f, 0f), Palette.OctopusDark, w * 0.28f, true);
-                if (i % 2 == 0) Toon.Glint(this, pts[i] + new Vector2(-side * w * 0.05f, -2f), pts[i].Lerp(pts[i + 1], 0.6f) + new Vector2(-side * w * 0.05f, 0f), w * 0.12f, 0.35f);
-                Toon.Circle(this, pts[i].Lerp(pts[i + 1], 0.5f) + new Vector2(side * w * 0.28f, 0f), MathF.Max(2f, w * 0.16f), Palette.Sucker, 1.8f);
+                float a = -MathF.PI * 0.5f + side * i * 0.9f;
+                float r = 14f - i * 2.2f;
+                spine[10 + i] = tipBase + new Vector2(side * 10f + MathF.Cos(a) * r, -6f + MathF.Sin(a) * r);
             }
 
-            // Curl at the tip.
-            DrawArc(pts[^1] + new Vector2(t < 2 ? -8f : 8f, 0f), 9f, 0f, Mathf.Tau * 0.75f, 10, Palette.Ink, 4f, true);
+            Toon.TaperedStroke(this, spine, 30f, 5.5f, Palette.Octopus, Palette.Octopus.Lightened(0.26f), Palette.OctopusDark, 2.6f);
+
+            // Shaded cup-like suckers along the inner edge.
+            float innerSide = -side;
+            for (int i = 1; i < 10; i++)
+            {
+                float tNorm = i / 14f;
+                float w = Mathf.Lerp(30f, 5.5f, tNorm);
+                var sp = spine[i].Lerp(spine[i + 1], 0.5f) + new Vector2(innerSide * w * 0.3f, 0f);
+                float sr = MathF.Max(2.2f, w * 0.17f);
+                Toon.ShadedEllipse(this, sp, new Vector2(sr, sr * 0.85f), Palette.Sucker, 1.4f, shade: 0.22f);
+                DrawCircle(sp, sr * 0.35f, Palette.OctopusDark with { A = 0.7f });
+            }
         }
 
-        // Head emerging from the acid.
+        // Bulbous pear-shaped mantle emerging from the acid.
         float headY = 70f - 120f * h;
-        Toon.ShadedEllipse(this, new Vector2(0f, headY), new Vector2(82f, 72f), Palette.Octopus, 6f, 0f, -1f, 0.24f);
-        DrawCircle(new Vector2(-40f, headY - 30f), 8f, Palette.OctopusDark);
-        DrawCircle(new Vector2(36f, headY - 44f), 6f, Palette.OctopusDark);
+        Vector2[] mantle =
+        [
+            .. Toon.ToGodot(EddyBoomOver.Core.Geometry.OrganicShape.SampleCubic(
+                new(-86f, headY + 34f), new(-94f, headY - 36f), new(-52f, headY - 82f), new(0f, headY - 82f), 8)),
+            .. Toon.ToGodot(EddyBoomOver.Core.Geometry.OrganicShape.SampleCubic(
+                new(0f, headY - 82f), new(52f, headY - 82f), new(94f, headY - 36f), new(86f, headY + 34f), 8)).Skip(1),
+            new(54f, headY + 58f), new(0f, headY + 62f), new(-54f, headY + 58f),
+        ];
+        DrawColoredPolygon(mantle, Palette.Octopus);
+        // Clean ordered right-side shadow crescent (zero crossing edges).
+        var rightCurve = Toon.ToGodot(EddyBoomOver.Core.Geometry.OrganicShape.SampleCubic(
+            new(6f, headY - 82f), new(54f, headY - 80f), new(94f, headY - 36f), new(86f, headY + 34f), 8));
+        var innerCurve = Toon.ToGodot(EddyBoomOver.Core.Geometry.OrganicShape.SampleCubic(
+            new(6f, headY - 82f), new(30f, headY - 60f), new(42f, headY - 12f), new(22f, headY + 60f), 8));
+        var mantleShade = rightCurve.Concat([new Vector2(54f, headY + 58f)]).Concat(innerCurve.Reverse()).ToArray();
+        DrawColoredPolygon(mantleShade, Palette.OctopusDark with { A = 0.56f });
+        Toon.Glint(this, new Vector2(-46f, headY - 48f), new Vector2(-18f, headY - 64f), 8f, 0.32f);
+        DrawCircle(new Vector2(-44f, headY - 26f), 8.5f, Palette.OctopusDark);
+        DrawCircle(new Vector2(40f, headY - 42f), 6.5f, Palette.OctopusDark);
+        DrawCircle(new Vector2(26f, headY - 58f), 4.5f, Palette.OctopusDark);
+
+        // Dripping acid slime along the crown.
+        float dLen = 10f + 5f * MathF.Sin(_time * 3f);
+        DrawLine(new Vector2(-14f, headY - 78f), new Vector2(-14f, headY - 78f + dLen), Palette.Slime with { A = 0.8f }, 4.5f, true);
+        DrawCircle(new Vector2(-14f, headY - 78f + dLen), 3.4f, Palette.Slime with { A = 0.85f });
+        Toon.Closed(this, mantle, Palette.Ink, 3.0f);
+
+        // Three yellow eyes under thick angry brow ridges.
         var look = new Vector2(MathF.Sin(_time * 1.5f), 0.3f);
-        Toon.Eye(this, new Vector2(-34f, headY - 6f), 14f, look, Palette.CatEye);
-        Toon.Eye(this, new Vector2(0f, headY - 22f), 16f, look, Palette.CatEye);
-        Toon.Eye(this, new Vector2(34f, headY - 6f), 14f, look, Palette.CatEye);
-        DrawLine(new Vector2(-50f, headY - 24f), new Vector2(-22f, headY - 14f), Palette.Ink, 6f, true);
-        DrawLine(new Vector2(50f, headY - 24f), new Vector2(22f, headY - 14f), Palette.Ink, 6f, true);
-        Toon.Ellipse(this, new Vector2(0f, headY + 30f), new Vector2(16f, 10f + 6f * MathF.Abs(MathF.Sin(_time * 5f))), Palette.Mouth, 4f);
+        Toon.Eye(this, new Vector2(-34f, headY - 6f), 14.5f, look, Palette.CatEye);
+        Toon.Eye(this, new Vector2(0f, headY - 22f), 17f, look, Palette.CatEye);
+        Toon.Eye(this, new Vector2(34f, headY - 6f), 14.5f, look, Palette.CatEye);
+        DrawLine(new Vector2(-52f, headY - 25f), new Vector2(-20f, headY - 13f), Palette.Ink, 3.8f, true);
+        DrawLine(new Vector2(52f, headY - 25f), new Vector2(20f, headY - 13f), Palette.Ink, 3.8f, true);
+
+        // Fleshy O-shaped roaring mouth with dark throat.
+        float my = 10f + 6f * MathF.Abs(MathF.Sin(_time * 5f));
+        Toon.ShadedEllipse(this, new Vector2(0f, headY + 30f), new Vector2(20f, my + 4f), Palette.OctopusDark, 2.4f, shade: 0.25f);
+        Toon.Ellipse(this, new Vector2(0f, headY + 30f), new Vector2(14.5f, my), Palette.Mouth, 2.2f);
+        DrawColoredPolygon(Toon.EllipsePoints(new Vector2(0f, headY + 30f + my * 0.35f), new Vector2(8f, my * 0.36f), 10), Palette.Mouth.Darkened(0.5f));
     }
 }

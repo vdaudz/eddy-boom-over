@@ -8,4 +8,4 @@
 - [x] Hit-stop + secousse « trauma » dans `GameWorld`
 - [x] `--selftest` inchangé et vert (VP-11)
 - [x] Captures avant/après jointes à la PR
-- [ ] PR suivante : décor & ambiance (parallaxe, brume, pierres moussues), HUD
+- [x] PR suivante : décor & ambiance (parallaxe, brume, pierres moussues), HUD (spec 008)

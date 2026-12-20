@@ -3,7 +3,7 @@ using Godot;
 
 namespace EddyBoomOver.Game.World;
 
-/// <summary>Flag: red and limp until reached, then golden and waving.</summary>
+/// <summary>Checkpoint flag: red and limp until reached, then golden and waving (spec 008 polish).</summary>
 public partial class CheckpointNode : Node2D
 {
     private float _time;
@@ -30,18 +30,26 @@ public partial class CheckpointNode : Node2D
 
     public override void _Draw()
     {
-        Toon.Ellipse(this, new Vector2(0f, -4f), new Vector2(30f, 9f), Palette.Gold, 4f);
-        Toon.Stroke(this, new Vector2(0f, -6f), new Vector2(0f, -150f), 7f, Palette.WoodDark, 3.5f);
+        Toon.GroundShadow(this, new Vector2(0f, 2f), 34f, 0.35f);
+        Toon.ShadedEllipse(this, new Vector2(0f, -5f), new Vector2(30f, 9f), Palette.Gold, 3.8f, shade: 0.24f);
+        Toon.Stroke(this, new Vector2(0f, -6f), new Vector2(0f, -150f), 8f, Palette.WoodDark, 3.5f);
+        DrawLine(new Vector2(-2f, -10f), new Vector2(-2f, -146f), Palette.Wood, 2.2f, true);
+
         float wave = IsActive ? 8f * MathF.Sin(_time * 6f) : 0f;
         var color = IsActive ? Palette.Gold : Palette.TntRed;
         var flag = IsActive
-            ? new[] { new Vector2(4f, -148f), new Vector2(70f, -136f + wave), new Vector2(64f, -122f - wave * 0.5f), new Vector2(4f, -108f) }
+            ? new[] { new Vector2(4f, -148f), new Vector2(72f, -136f + wave), new Vector2(64f, -122f - wave * 0.5f), new Vector2(4f, -108f) }
             : new[] { new Vector2(4f, -148f), new Vector2(40f, -128f), new Vector2(30f, -100f), new Vector2(4f, -112f) };
-        Toon.Poly(this, flag, color, 4f);
-        Toon.Circle(this, new Vector2(0f, -152f), 7f, Palette.Gold, 3f);
+
+        DrawColoredPolygon(flag, color);
+        // Subtle fold shadow & highlight strip.
+        DrawColoredPolygon([flag[0], flag[1], flag[1].Lerp(flag[2], 0.45f), flag[0].Lerp(flag[3], 0.45f)], color.Lightened(0.18f));
+        DrawColoredPolygon([flag[0].Lerp(flag[3], 0.65f), flag[1].Lerp(flag[2], 0.6f), flag[2], flag[3]], color.Darkened(0.22f));
+        Toon.Closed(this, flag, Palette.Ink, 4f);
+
+        Toon.ShadedEllipse(this, new Vector2(0f, -152f), new Vector2(7.5f, 7.5f), Palette.Gold, 3f, shade: 0.2f);
+        Toon.Glint(this, new Vector2(-3f, -155f), new Vector2(-1f, -156f), 1.8f);
         if (_pop > 0f)
-        {
             Toon.Poly(this, Toon.Star(new Vector2(0f, -150f), 40f + 60f * (1f - _pop), 18f, 8, _time), Palette.Spark with { A = _pop }, 0f);
-        }
     }
 }
