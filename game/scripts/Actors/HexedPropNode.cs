@@ -3,7 +3,7 @@ using Godot;
 
 namespace EddyBoomOver.Game.Actors;
 
-/// <summary>What is left of an enemy after a Métamorphose: a bucket, a pair of notes, or a rubber duck (spec 012, MG-10).</summary>
+/// <summary>What is left of an enemy after a Métamorphose: a bucket, a pair of notes, or a rubber duck (spec 016, MG-10).</summary>
 public partial class HexedPropNode : Node2D
 {
     private int _shape;

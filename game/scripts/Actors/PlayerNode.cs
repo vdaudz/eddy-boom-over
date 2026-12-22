@@ -144,6 +144,20 @@ public partial class PlayerNode : CharacterBody2D
         Visual.OnDeath(cause);
     }
 
+    public void Bounce(float upSpeed)
+    {
+        Motor.ApplyImpulse(new NVec(Velocity.X, -MathF.Abs(upSpeed)), resetAirJumps: true);
+        Velocity = Motor.Velocity.ToGodot();
+        Visual.OnJump(JumpKind.Air);
+    }
+
+    public void ApplyKnockback(float vx, float vy)
+    {
+        Motor.ApplyImpulse(new NVec(vx, vy), resetAirJumps: false);
+        Velocity = Motor.Velocity.ToGodot();
+        Visual.OnSwing();
+    }
+
     public void Respawn(Vector2 feet)
     {
         GlobalPosition = feet;

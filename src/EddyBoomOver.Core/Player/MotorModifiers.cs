@@ -1,6 +1,6 @@
 namespace EddyBoomOver.Core.Player;
 
-/// <summary>Temporary changes to the motor, e.g. from a potion (spec 012, MG-06).</summary>
+/// <summary>Temporary changes to the motor, e.g. from a potion (spec 016, MG-06).</summary>
 public sealed record MotorModifiers
 {
     public float SpeedScale { get; init; } = 1f;

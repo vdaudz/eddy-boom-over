@@ -5,7 +5,7 @@ using Godot;
 
 namespace EddyBoomOver.Game.World;
 
-/// <summary>The level's magic item, floating at the end of its detour (spec 012). Baked like other pickups (PF-14).</summary>
+/// <summary>The level's magic item, floating at the end of its detour (spec 016). Baked like other pickups (PF-14).</summary>
 public partial class MagicPickupNode : Node2D
 {
     public const float Radius = 62f;

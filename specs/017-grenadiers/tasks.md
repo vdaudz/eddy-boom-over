@@ -1,4 +1,4 @@
-# 014 — Oasis Explosive — Tâches
+# 017 — Grenadiers — Tâches
 
 - [x] Choix de design validés (questions de cadrage)
 - [x] Tests écrits pour chaque AC

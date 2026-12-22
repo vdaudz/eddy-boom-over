@@ -8,7 +8,7 @@ using NVec = System.Numerics.Vector2;
 
 namespace EddyBoomOver.Game.Actors;
 
-/// <summary>Bouncing grenade, reused by its grenadier for every throw (spec 013, GR-08).</summary>
+/// <summary>Bouncing grenade, reused by its grenadier for every throw (spec 017, GR-08).</summary>
 public partial class GrenadeNode : CharacterBody2D
 {
     private const float Bounce = 0.42f;

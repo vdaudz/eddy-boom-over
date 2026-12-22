@@ -10,7 +10,7 @@ using NVec = System.Numerics.Vector2;
 
 namespace EddyBoomOver.Game.World;
 
-/// <summary>Grenadiers and their returnable grenades (spec 013).</summary>
+/// <summary>Grenadiers and their returnable grenades (spec 017).</summary>
 public partial class GameWorld
 {
     private readonly List<NVec> _throwers = new();
@@ -118,13 +118,13 @@ public partial class GameWorld
         _fx.Smoke(at, 5, 1.2f);
     }
 
-    /// <summary>Liquid drops in the colours of the level (acid or sea).</summary>
+    /// <summary>Liquid drops in the colours of the level (acid, lava or sea).</summary>
     private void Splash(Vector2 at, int count)
     {
-        bool sea = Layout.Theme == LevelTheme.Beach;
-        _fx.Drops(at, sea ? SeaNode.Surface : Palette.Acid, count, 1f);
-        _fx.Drops(at, sea ? SeaNode.Foam : Palette.AcidFoam, count / 2, 0.7f);
-        _fx.Ring(at, 20f, 110f, sea ? SeaNode.Foam : Palette.AcidFoam, 8f, 0.35f);
+        var (liquid, foam) = Liquid.Of(Layout.Theme);
+        _fx.Drops(at, liquid, count, 1f);
+        _fx.Drops(at, foam, count / 2, 0.7f);
+        _fx.Ring(at, 20f, 110f, foam, 8f, 0.35f);
     }
 
     private void ResetGrenadiers()

@@ -44,6 +44,13 @@ public readonly record struct ClimbableDef(Aabb Rect, ClimbableKind Kind);
 
 public readonly record struct BombCatDef(Vector2 Feet, float PatrolMinX, float PatrolMaxX);
 
+public readonly record struct BuffCatDef(Vector2 Feet, float PatrolMinX, float PatrolMaxX);
+
+public readonly record struct SpringPadDef(Vector2 Feet, float BounceVelocity = 1380f)
+{
+    public Aabb TriggerBounds => Aabb.FromFeet(Feet, new Vector2(88f, 52f));
+}
+
 public readonly record struct ChomperDef(Vector2 Feet, int Facing, float PhaseOffset);
 
 public readonly record struct OctopusDef(Vector2 SurfaceCenter, float PhaseOffset);
@@ -52,8 +59,8 @@ public readonly record struct CheckpointDef(int Index, Vector2 Feet);
 
 public readonly record struct GrenadierDef(Vector2 Feet);
 
-/// <summary>Visual mood of a level: backdrop, ground, liquid (spec 014).</summary>
-public enum LevelTheme { Swamp, Beach }
+/// <summary>Visual mood of a level: backdrop, ground, liquid .</summary>
+public enum LevelTheme { Swamp, Hell, Beach }
 
 public enum DecorKind { Palm, ClimbPalm, Parasol, Bucket, SandCastle, Cactus, Skull }
 
@@ -69,17 +76,19 @@ public sealed class LevelLayout
 {
     public required string Id { get; init; }
     public required string Name { get; init; }
+    public LevelTheme Theme { get; init; } = LevelTheme.Swamp;
     public required Aabb Bounds { get; init; }
     public required Vector2 PlayerSpawn { get; init; }
     public required Vector2 Exit { get; init; }
-    /// <summary>The level's single magic item, hidden in a detour (spec 012, MG-01).</summary>
+    /// <summary>The level's single magic item, hidden in a detour (spec 016, MG-01).</summary>
     public required Vector2 MagicSpot { get; init; }
-    public LevelTheme Theme { get; init; } = LevelTheme.Swamp;
     public List<PlatformDef> Platforms { get; } = new();
     public List<RopeBridgeDef> RopeBridges { get; } = new();
     public List<ToxicPitDef> ToxicPits { get; } = new();
     public List<ClimbableDef> Climbables { get; } = new();
     public List<BombCatDef> BombCats { get; } = new();
+    public List<BuffCatDef> BuffCats { get; } = new();
+    public List<SpringPadDef> SpringPads { get; } = new();
     public List<ChomperDef> Chompers { get; } = new();
     public List<OctopusDef> Octopuses { get; } = new();
     public List<GrenadierDef> Grenadiers { get; } = new();
@@ -87,6 +96,7 @@ public sealed class LevelLayout
     public List<Vector2> TntCrates { get; } = new();
     public List<CheckpointDef> Checkpoints { get; } = new();
     public List<PickupDef> Pickups { get; } = new();
+    public EddyBoomOver.Core.Enemies.BossArenaDef? BossArena { get; set; }
 
     public float KillY => Bounds.Bottom;
 

@@ -352,6 +352,7 @@ public partial class BombCatNode : CharacterBody2D
         }
 
         DrawSetTransform(Vector2.Zero, 0f, Vector2.One);
+        if (m.FuseSecondsLeft > 0) DrawCountdown(m.FuseSecondsLeft, urgency);
         if (batted)
         {
             for (int i = 0; i < 4; i++)
@@ -361,6 +362,67 @@ public partial class BombCatNode : CharacterBody2D
                 DrawLine(new Vector2(-m.Direction * (44f + i % 2 * 12f), y), new Vector2(-m.Direction * (44f + len), y), Palette.White with { A = 0.85f }, 3.5f, true);
             }
         }
+    }
+
+    // Seven-segment masks for 0-9, bit 0 = a (top) … bit 6 = g (middle).
+    private static readonly byte[] SegmentMasks = [0x3F, 0x06, 0x5B, 0x4F, 0x66, 0x6D, 0x7D, 0x07, 0x7F, 0x6F];
+    private static readonly Color LedOn = new("ff2a1a");
+    private static readonly Color LedOff = new(0.32f, 0.05f, 0.04f);
+    private static readonly Color TimerCase = new("161616");
+    private static readonly Color TimerScreen = new("2a0a08");
+
+    private const float SegW = 11f, SegH = 20f, SegT = 2.8f;
+
+    /// <summary>
+    /// Bomb-timer countdown above the cat (PT-02): black case with a red seven-segment readout "0:03",
+    /// unlit segments ghosted, colon blinking; the digits flash during the last second.
+    /// </summary>
+    private void DrawCountdown(int seconds, float urgency)
+    {
+        var center = new Vector2(0f, -114f);
+        const float gap = 3f, colonW = 5f;
+        float digitsW = SegW * 3f + colonW + gap * 3f;
+        var screen = new Rect2(center - new Vector2(digitsW / 2f + 4f, SegH / 2f + 4f), new Vector2(digitsW + 8f, SegH + 8f));
+
+        // Case, screen, two little screws.
+        Toon.Rect(this, screen.Grow(4f), TimerCase, 2.6f);
+        DrawRect(screen, TimerScreen);
+        DrawCircle(new Vector2(screen.Position.X - 1.5f, center.Y), 1.4f, Palette.Metal);
+        DrawCircle(new Vector2(screen.End.X + 1.5f, center.Y), 1.4f, Palette.Metal);
+
+        bool flashOff = seconds <= 1 && MathF.Sin(_time * (18f + 20f * urgency)) < -0.3f;
+        var on = flashOff ? LedOff : LedOn;
+        float x = screen.Position.X + 4f;
+        float top = center.Y - SegH / 2f;
+
+        DrawDigit(new Vector2(x, top), 0, on);
+        x += SegW + gap;
+        bool colonOn = MathF.Sin(_time * MathF.Tau * 2f) > 0f;
+        var colon = colonOn ? on : LedOff;
+        DrawRect(new Rect2(x + 1f, top + SegH * 0.28f - 1.5f, 3f, 3f), colon);
+        DrawRect(new Rect2(x + 1f, top + SegH * 0.72f - 1.5f, 3f, 3f), colon);
+        x += colonW + gap;
+        DrawDigit(new Vector2(x, top), Math.Min(seconds / 10, 9), on);
+        x += SegW + gap;
+        DrawDigit(new Vector2(x, top), seconds % 10, on);
+
+        // Glow on the readout so it pops against dark backgrounds.
+        if (!flashOff) DrawRect(screen, LedOn with { A = 0.08f + 0.10f * urgency });
+    }
+
+    private void DrawDigit(Vector2 o, int digit, Color on)
+    {
+        int mask = SegmentMasks[digit];
+        float hh = SegH / 2f, len = hh - SegT * 1.3f;
+        Seg(0, new Rect2(o.X + SegT, o.Y, SegW - 2f * SegT, SegT));
+        Seg(1, new Rect2(o.X + SegW - SegT, o.Y + SegT * 0.8f, SegT, len));
+        Seg(2, new Rect2(o.X + SegW - SegT, o.Y + hh + SegT * 0.5f, SegT, len));
+        Seg(3, new Rect2(o.X + SegT, o.Y + SegH - SegT, SegW - 2f * SegT, SegT));
+        Seg(4, new Rect2(o.X, o.Y + hh + SegT * 0.5f, SegT, len));
+        Seg(5, new Rect2(o.X, o.Y + SegT * 0.8f, SegT, len));
+        Seg(6, new Rect2(o.X + SegT, o.Y + hh - SegT / 2f, SegW - 2f * SegT, SegT));
+
+        void Seg(int bit, Rect2 r) => DrawRect(r, (mask & (1 << bit)) != 0 ? on : LedOff);
     }
 
     private void DrawCatLeg(Vector2 hip, float phase, Color fill, bool defused, bool batted, bool lit, float inkW)

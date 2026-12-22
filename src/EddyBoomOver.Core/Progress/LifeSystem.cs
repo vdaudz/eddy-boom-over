@@ -8,6 +8,8 @@ public enum LifeEvent { None, Respawned, GameOver }
 public sealed class LifeSystem
 {
     public const int DefaultMaxLives = 3;
+    /// <summary>Tacocats can push lives above <see cref="MaxLives"/> up to this cap (PT-04).</summary>
+    public const int MaxBonusLives = 9;
     public const float DeathDuration = 0.9f;
     public const float RespawnInvulnerability = 1.0f;
 
@@ -71,6 +73,14 @@ public sealed class LifeSystem
     public bool TryHeal()
     {
         if (IsDead || Lives >= MaxLives) return false;
+        Lives++;
+        return true;
+    }
+
+    /// <summary>Extra life from a tacocat (PT-04): may exceed <see cref="MaxLives"/>, capped at <see cref="MaxBonusLives"/>.</summary>
+    public bool GainLife()
+    {
+        if (IsDead || Lives >= MaxBonusLives) return false;
         Lives++;
         return true;
     }

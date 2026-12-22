@@ -30,7 +30,7 @@ public static class SwampSlice
         Stone(l, -200f, 0f, 200f, 2300f);          // left wall
         Stone(l, 0f, GroundY, 1300f, 800f);         // A: start meadow
         Stone(l, 700f, 1100f, 450f, 110f);          // A: floating ledge (ladder)
-        Stone(l, 720f, 810f, 240f, 70f);            // A: detour, magic item above the ledge (spec 012)
+        Stone(l, 720f, 810f, 240f, 70f);            // A: detour, magic item above the ledge (spec 016)
         Stone(l, 2500f, GroundY, 600f, 800f);       // C: rock pillar
         Stone(l, 3900f, 1100f, 800f, 1200f);        // D: high cliff
         Stone(l, 4700f, 1550f, 2500f, 750f);        // E: lowland

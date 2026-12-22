@@ -3,7 +3,7 @@ using Godot;
 
 namespace EddyBoomOver.Game.Render;
 
-/// <summary>Erlenmeyer flask and star wand (spec 012), shared by the pickup, the hero's hand and the HUD.</summary>
+/// <summary>Erlenmeyer flask and star wand (spec 016), shared by the pickup, the hero's hand and the HUD.</summary>
 public static class MagicArt
 {
     public static readonly Color PotionGreen = new("67d63f");

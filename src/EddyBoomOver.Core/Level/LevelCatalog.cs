@@ -1,29 +1,42 @@
+using System.Numerics;
+
 namespace EddyBoomOver.Core.Level;
 
-/// <summary>Playable levels, in order (spec 014, BL-05).</summary>
+/// <summary>Node shown on the overworld progression map (spec 012, 01-world-map.jpg).</summary>
+public readonly record struct MapNodeDef(
+    string Id,
+    string Name,
+    string RegionName,
+    Vector2 MapNormPos,
+    bool IsPlayable,
+    bool HasBoss,
+    string? RequiredLevelId);
+
+/// <summary>Registry of playable levels and coming-soon map milestones.</summary>
 public static class LevelCatalog
 {
-    private const string Argument = "--level=";
+    public const string SwampId = "1-1";
+    public const string BeachId = "P-1";
+    public const string HellId = "2-1";
 
-    private static readonly (string Id, Func<LevelLayout> Create)[] Levels =
+    public static IReadOnlyList<MapNodeDef> MapNodes { get; } =
     [
-        ("1-1", SwampSlice.Create),
-        ("P-1", BeachOasis.Create),
+        new(SwampId, "Le Marais de la Litière", "Monde 1 · Marais", new(0.20f, 0.62f), true, false, null),
+        new(BeachId, "L'Oasis Explosive", "Escale · Plage", new(0.335f, 0.37f), true, false, SwampId),
+        new(HellId, "L'Enfer du Volcan", "Monde 2 · Enfer", new(0.52f, 0.50f), true, true, SwampId),
+        new("3-1", "Prochain Monde", "Monde 3 · À venir", new(0.82f, 0.58f), false, false, HellId),
     ];
 
-    public static IReadOnlyList<string> Ids { get; } = Levels.Select(l => l.Id).ToArray();
+    public static IEnumerable<MapNodeDef> PlayableNodes => MapNodes.Where(n => n.IsPlayable);
 
-    public static LevelLayout Create(string id) => Levels.First(l => l.Id == id).Create();
-
-    public static bool IsLast(string id) => id == Ids[^1];
-
-    /// <summary>Following level; the first one again after the last.</summary>
-    public static string Next(string id) => Levels[(Array.FindIndex(Levels, l => l.Id == id) + 1) % Levels.Length].Id;
-
-    /// <summary>Starting level: <c>--level=ID</c>, or the first one.</summary>
-    public static string Select(IEnumerable<string> args)
+    public static LevelLayout CreateLayout(string levelId) => levelId switch
     {
-        string? id = args.LastOrDefault(a => a.StartsWith(Argument, StringComparison.Ordinal))?[Argument.Length..];
-        return id is not null && Ids.Contains(id) ? id : Ids[0];
-    }
+        SwampId => SwampSlice.Create(),
+        BeachId => BeachOasis.Create(),
+        HellId => HellLevel.Create(),
+        _ => throw new ArgumentException($"Unknown level id: '{levelId}'", nameof(levelId)),
+    };
+
+    public static MapNodeDef? FindNode(string levelId) =>
+        MapNodes.FirstOrDefault(n => n.Id == levelId) is { Id: not null } found ? found : null;
 }

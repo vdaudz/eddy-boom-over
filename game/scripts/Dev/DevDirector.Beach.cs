@@ -10,7 +10,7 @@ using NVec = System.Numerics.Vector2;
 
 namespace EddyBoomOver.Game.Dev;
 
-/// <summary>Scenarios and captures for the magic items and the beach level (specs 012 to 014).</summary>
+/// <summary>Scenarios and captures for the magic items and the beach level (specs 016 to 018).</summary>
 public partial class DevDirector
 {
     private GrenadierNode Grenadier(int i) => _w.Nodes.Grenadiers[i];
@@ -77,28 +77,37 @@ public partial class DevDirector
         await Until(() => P.IsOnFloor() && P.Feet.Y <= surface + 3f, 1.5f);
     }
 
-    /// <summary>BL-05: the real "next level" button. This director dies with its scene; the next one runs the beach scenarios.</summary>
-    private async Task GoToNextLevel()
+    /// <summary>
+    /// BL-05: real path through the world map. This director dies with its level; the one of the beach goes on.
+    /// Only the tree is used after the first press: this node is already freed.
+    /// </summary>
+    private async Task GoToBeachFromMap()
     {
         await Seconds(1.2f);
         _resumeOnBeach = true;
-        Godot.Input.ActionPress(ActionNames.Jump);
-        for (int i = 0; i < 5 * Engine.PhysicsTicksPerSecond; i++)
-        {
-            await Frames(1);
-            if (!IsInstanceValid(this) || !IsInsideTree()) return;
-        }
+        var tree = GetTree();
+        await Press(tree, ActionNames.Jump);      // back to the map
+        await Press(tree, ActionNames.MoveRight); // 1-1 -> P-1
+        await Press(tree, ActionNames.Jump);
+        for (int i = 0; i < 180 && _resumeOnBeach; i++) await tree.ToSignal(tree, SceneTree.SignalName.PhysicsFrame);
+        if (!_resumeOnBeach) return;
+        GD.PrintErr("[selftest] FAILED: BL-05 the beach did not start from the map");
+        tree.Quit(1);
+    }
 
-        Check("BL-05 next level loads", false);
-        FinishSelfTest();
+    private static async Task Press(SceneTree tree, string action)
+    {
+        Godot.Input.ActionPress(action);
+        for (int i = 0; i < 6; i++) await tree.ToSignal(tree, SceneTree.SignalName.PhysicsFrame);
+        Godot.Input.ActionRelease(action);
+        for (int i = 0; i < 30; i++) await tree.ToSignal(tree, SceneTree.SignalName.PhysicsFrame);
     }
 
     private async Task BeachSelfTest()
     {
-        Godot.Input.ActionRelease(ActionNames.Jump);
         Release();
         var l = _w.Layout;
-        Check("BL-05 next level loads", l.Theme == LevelTheme.Beach && l.Id == "P-1", $"id={l.Id}");
+        Check("BL-05 beach entered from the world map", l.Theme == LevelTheme.Beach && l.Id == "P-1", $"id={l.Id}");
         await Seconds(0.6f);
         Check("BL-02 spawn on floor", P.IsOnFloor());
         CheckBakedDecorAndSprites();
@@ -161,6 +170,33 @@ public partial class DevDirector
         FinishSelfTest();
     }
 
+    /// <summary>Hell level: its detour with real jumps, then the magic against a BuffCat.</summary>
+    private async Task CheckHellMagic()
+    {
+        await Alive();
+        Teleport(940f, 1080f, 1);
+        await Ticks60(3);
+        await DoubleJumpTo(1f, 1060f, 960f);
+        Check("MG-01 hell step reached", P.IsOnFloor() && MathF.Abs(P.Feet.Y - 960f) < 3f, $"feet={P.Feet}");
+        await DoubleJumpTo(1f, 1260f, 820f);
+        await HoldUntil(Move(1f), () => _w.Magic.Held is not null, 1.5f);
+        Check("MG-01 hell magic item picked up", _w.Nodes.Magic.IsCollected, $"feet={P.Feet}");
+
+        var hexed = _w.Nodes.BuffCats[1];
+        Teleport(hexed.Model.Position.X - 200f, hexed.Model.Position.Y, 1);
+        foreach (var c in _w.Nodes.Cats) c.Model.Defuse(); // otherwise the nearest target may be a cat
+        _w.ApplyMagic(MagicEffect.Hex);
+        await Ticks60(2);
+        Check("MG-10 hex works on a BuffCat", !hexed.Model.IsAlive && !hexed.Visible);
+
+        var crushed = _w.Nodes.BuffCats[2];
+        _w.ApplyMagic(MagicEffect.Monster);
+        Teleport(crushed.Model.Position.X, crushed.Model.Position.Y, 1);
+        await Ticks60(3);
+        Check("MG-08 monster crushes a BuffCat", !crushed.Model.IsAlive && !_w.Lives.IsDead);
+        await Until(() => _w.Magic.Active is null, 10f);
+    }
+
     private void FinishSelfTest()
     {
         GD.Print($"[selftest] {_checks - _failures.Count}/{_checks} passed");
@@ -213,9 +249,11 @@ public partial class DevDirector
         }
         else
         {
-            Teleport(600f, 970f, -1);
+            bool hell = _w.Layout.Theme == LevelTheme.Hell;
+            prefix = hell ? "h1" : prefix;
+            Teleport(hell ? 1060f : 600f, hell ? 960f : 970f, hell ? 1 : -1);
             await Seconds(0.4f);
-            await Shot(dir, "s1-01-detour.png");
+            await Shot(dir, $"{prefix}-01-detour.png");
             _w.ApplyMagic(MagicEffect.Monster);
             Teleport(500f, 1500f, 1);
         }

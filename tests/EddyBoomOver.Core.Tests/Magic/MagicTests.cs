@@ -6,7 +6,7 @@ using EddyBoomOver.Core.Progress;
 
 namespace EddyBoomOver.Core.Tests.Magic;
 
-/// <summary>Spec 012: magic draws.</summary>
+/// <summary>Spec 016: magic draws.</summary>
 public class MagicTableTests
 {
     private const int N = 1000;

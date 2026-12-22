@@ -21,13 +21,15 @@ public partial class BackgroundNode : CanvasLayer
 
     private readonly List<(Node2D Node, float Factor, float Drift)> _layers = new();
     private readonly List<SubViewport> _baked = new();
+    private LevelTheme _theme = LevelTheme.Swamp;
+
+    public BackgroundNode() { }
+    public BackgroundNode(LevelTheme theme) => _theme = theme;
 
     /// <summary>Render targets of the baked layers (PF-07), each updated once.</summary>
     public IReadOnlyList<SubViewport> BakedLayers => _baked;
     private float _time;
     private AtmosphereQuality _quality = AtmosphereQuality.High;
-
-    public LevelTheme Theme { get; init; } = LevelTheme.Swamp;
 
     public override void _Ready()
     {
@@ -41,25 +43,35 @@ public partial class BackgroundNode : CanvasLayer
         var fx = FxQuality.Select(OS.GetCmdlineUserArgs(), Engine.GetArchitectureName());
         _quality = AtmosphereQuality.From(fx);
         var washMat = ProceduralMaterials.Backdrop();
+        bool hell = _theme == LevelTheme.Hell;
 
-        if (Theme == LevelTheme.Beach)
+        if (_theme == LevelTheme.Beach)
         {
             AddBeachLayers(washMat);
             return;
         }
 
-        AddChild(new SkyLayer(_quality));
-        AddLayer(new FarHillsLayer(0, Palette.HillFar.Lightened(0.08f), new Color("d9e4cf").Lerp(Palette.HillFar, 0.3f), 430f, 82f) { Material = washMat, Name = "FarHills" }, 0.08f, bakeTop: 540f);
-
-        if (_quality.MistLayers >= 2)
-            AddLayer(new MistBandLayer(1, 560f, 0.38f, 1.05f), 0.14f, drift: 9f);
-
-        AddLayer(new MidForestLayer(2, Palette.HillMid.Lightened(0.06f), Palette.TreeMid, Palette.TreeMidDark, 330f, 70f) { Material = washMat, Name = "MidForest" }, 0.24f, bakeTop: 240f);
-
-        if (_quality.MistLayers >= 3)
-            AddLayer(new MistBandLayer(3, 690f, 0.28f, 0.88f), 0.31f, drift: -6f);
-
-        AddLayer(new NearTreeSilhouetteLayer(4, Palette.TreeMid.Lerp(Palette.TreeMidDark, 0.55f), Palette.TreeNearCanopyDark.Lightened(0.08f), 230f) { Material = washMat, Name = "NearTrees" }, 0.42f, bakeTop: 310f);
+        AddChild(new SkyLayer(_quality, _theme));
+        if (hell)
+        {
+            AddLayer(new FarHillsLayer(0, new Color("5a1f1f"), new Color("a3351d"), 470f, 128f, true) { Material = washMat, Name = "FarHills" }, 0.08f, bakeTop: 420f);
+            if (_quality.MistLayers >= 2)
+                AddLayer(new MistBandLayer(1, 560f, 0.34f, 1.05f, Palette.AshMist), 0.14f, drift: 11f);
+            AddLayer(new MidForestLayer(2, new Color("3f1b1d"), new Color("2a1417"), new Color("1a0b0d"), 340f, 92f, true) { Material = washMat, Name = "MidForest" }, 0.24f, bakeTop: 220f);
+            if (_quality.MistLayers >= 3)
+                AddLayer(new MistBandLayer(3, 690f, 0.26f, 0.88f, new Color("8c2d19")), 0.31f, drift: -7f);
+            AddLayer(new NearTreeSilhouetteLayer(4, new Color("291416"), new Color("1b0c0e"), 230f, true) { Material = washMat, Name = "NearTrees" }, 0.42f, bakeTop: 290f);
+        }
+        else
+        {
+            AddLayer(new FarHillsLayer(0, Palette.HillFar.Lightened(0.08f), new Color("d9e4cf").Lerp(Palette.HillFar, 0.3f), 430f, 82f) { Material = washMat, Name = "FarHills" }, 0.08f, bakeTop: 540f);
+            if (_quality.MistLayers >= 2)
+                AddLayer(new MistBandLayer(1, 560f, 0.38f, 1.05f, Palette.Mist), 0.14f, drift: 9f);
+            AddLayer(new MidForestLayer(2, Palette.HillMid.Lightened(0.06f), Palette.TreeMid, Palette.TreeMidDark, 330f, 70f) { Material = washMat, Name = "MidForest" }, 0.24f, bakeTop: 240f);
+            if (_quality.MistLayers >= 3)
+                AddLayer(new MistBandLayer(3, 690f, 0.28f, 0.88f, Palette.Mist), 0.31f, drift: -6f);
+            AddLayer(new NearTreeSilhouetteLayer(4, Palette.TreeMid.Lerp(Palette.TreeMidDark, 0.55f), Palette.TreeNearCanopyDark.Lightened(0.08f), 230f) { Material = washMat, Name = "NearTrees" }, 0.42f, bakeTop: 310f);
+        }
     }
 
     /// <param name="bakeTop">Top of the layer's drawing (layer-local, measured with ~50 px margin); baked when set.</param>
@@ -71,12 +83,6 @@ public partial class BackgroundNode : CanvasLayer
         _layers.Add((shown, factor, drift));
     }
 
-    /// <summary>
-    /// Renders one horizontal period of <paramref name="layer"/> into a texture (once), then tiles it with sprites.
-    /// The layer still draws its neighbour tiles inside the viewport, so overflowing crowns wrap seamlessly.
-    /// The painterly wash is anchored in layer space (MODEL_MATRIX), which the viewport's canvas transform does not
-    /// affect: the baked texture is identical to the live drawing. Raspberry Pi (Low quality) bakes at half resolution.
-    /// </summary>
     private Node2D Bake(Node2D layer, float top)
     {
         float scale = _quality == AtmosphereQuality.Low ? 0.5f : 1f;
@@ -89,12 +95,10 @@ public partial class BackgroundNode : CanvasLayer
             RenderTargetUpdateMode = SubViewport.UpdateMode.Once,
         };
         AddChild(viewport);
-        // The canvas transform needs the viewport's canvas, which exists once it is in the tree.
         viewport.CanvasTransform = new Transform2D(new Vector2(scale, 0f), new Vector2(0f, scale), new Vector2(0f, -top * scale));
         viewport.AddChild(layer);
         _baked.Add(viewport);
 
-        // Rendering over a transparent target leaves premultiplied colours: composite them as such.
         var premultiplied = new CanvasItemMaterial { BlendMode = CanvasItemMaterial.BlendModeEnum.PremultAlpha };
         var holder = new Node2D { Name = $"{layer.Name}Tiles" };
         var texture = viewport.GetTexture();
@@ -106,7 +110,7 @@ public partial class BackgroundNode : CanvasLayer
                 Centered = false,
                 Position = new Vector2(t * TileWidth, top),
                 Scale = new Vector2(1f / scale, 1f / scale),
-                TextureRepeat = CanvasItem.TextureRepeatEnum.Enabled, // the period wraps: bilinear filtering stays seamless at tile joins
+                TextureRepeat = CanvasItem.TextureRepeatEnum.Enabled,
                 Material = premultiplied,
             });
         }
@@ -133,17 +137,32 @@ public partial class BackgroundNode : CanvasLayer
     private partial class SkyLayer : Node2D
     {
         private readonly AtmosphereQuality _quality;
+        private readonly LevelTheme _theme;
 
-        public SkyLayer(AtmosphereQuality quality) => _quality = quality;
+        public SkyLayer(AtmosphereQuality quality, LevelTheme theme)
+        {
+            _quality = quality;
+            _theme = theme;
+        }
 
         public override void _Draw()
         {
             var size = GetViewport().GetVisibleRect().Size;
             float midY = size.Y * 0.44f;
-            Toon.GradientRect(this, new Rect2(0f, 0f, size.X, midY), new Color("9ebdb2"), new Color("bdd4c6"));
-            Toon.GradientRect(this, new Rect2(0f, midY, size.X, size.Y - midY), new Color("bdd4c6"), new Color("d9e4cf"));
+            bool hell = _theme == LevelTheme.Hell;
+            if (hell)
+            {
+                Toon.GradientRect(this, new Rect2(0f, 0f, size.X, midY), Palette.HellSkyTop, Palette.HellSkyMid);
+                Toon.GradientRect(this, new Rect2(0f, midY, size.X, size.Y - midY), Palette.HellSkyMid, Palette.HellSkyHorizon);
+            }
+            else
+            {
+                Toon.GradientRect(this, new Rect2(0f, 0f, size.X, midY), new Color("9ebdb2"), new Color("bdd4c6"));
+                Toon.GradientRect(this, new Rect2(0f, midY, size.X, size.Y - midY), new Color("bdd4c6"), new Color("d9e4cf"));
+            }
 
             var tex = ProceduralTextures.MistPuff;
+            var cloudCol = hell ? Palette.AshMist : Palette.Mist;
             for (int i = 0; i < 6; i++)
             {
                 float cx = Toon.Hash(i, 1) * size.X;
@@ -151,18 +170,28 @@ public partial class BackgroundNode : CanvasLayer
                 float w = 480f + Toon.Hash(i, 3) * 520f;
                 float h = 110f + Toon.Hash(i, 4) * 90f;
                 DrawTextureRect(tex, new Rect2(cx - w * 0.5f, cy - h * 0.5f, w, h), false,
-                    Palette.Mist with { A = 0.28f + 0.14f * Toon.Hash(i, 5) });
+                    cloudCol with { A = (hell ? 0.36f : 0.28f) + 0.14f * Toon.Hash(i, 5) });
             }
 
-            int rays = _quality.MistLayers > 1 ? 5 : 2;
-            for (int i = 0; i < rays; i++)
+            if (hell)
             {
-                float x = 160f + i * (size.X / rays);
-                float topW = 90f + 70f * Toon.Hash(i, 9);
-                float botW = topW * 2.4f;
-                this.SpanColoredPolygon(
-                    [new(x, 0f), new(x + topW, 0f), new(x - 190f + botW, size.Y), new(x - 190f, size.Y)],
-                    new Color(0.98f, 1f, 0.9f, 0.08f));
+                // Glowing volcanic sun/ember halo behind distant peaks.
+                var sun = new Vector2(size.X * 0.72f, size.Y * 0.58f);
+                Toon.Glow(this, sun, 280f, Palette.LavaSurface with { A = 0.28f });
+                Toon.Glow(this, sun, 160f, Palette.LavaCore with { A = 0.22f });
+            }
+            else
+            {
+                int rays = _quality.MistLayers > 1 ? 5 : 2;
+                for (int i = 0; i < rays; i++)
+                {
+                    float x = 160f + i * (size.X / rays);
+                    float topW = 90f + 70f * Toon.Hash(i, 9);
+                    float botW = topW * 2.4f;
+                    this.SpanColoredPolygon(
+                        [new(x, 0f), new(x + topW, 0f), new(x - 190f + botW, size.Y), new(x - 190f, size.Y)],
+                        new Color(0.98f, 1f, 0.9f, 0.08f));
+                }
             }
         }
     }
@@ -174,14 +203,16 @@ public partial class BackgroundNode : CanvasLayer
         private readonly Color _base;
         private readonly float _height;
         private readonly float _amp;
+        private readonly bool _hell;
 
-        public FarHillsLayer(int seed, Color crest, Color baseColor, float height, float amp)
+        public FarHillsLayer(int seed, Color crest, Color baseColor, float height, float amp, bool hell = false)
         {
             _seed = seed;
             _crest = crest;
             _base = baseColor;
             _height = height;
             _amp = amp;
+            _hell = hell;
         }
 
         public override void _Draw()
@@ -207,6 +238,20 @@ public partial class BackgroundNode : CanvasLayer
             pts.Add(new Vector2(ox, 1450f));
             cols.Add(_base);
             this.SpanPolygon(pts.ToArray(), cols.ToArray());
+
+            if (!_hell) return;
+            // Distant smoking volcanoes with glowing lava veins.
+            for (int i = 0; i < 2; i++)
+            {
+                float vx = ox + (i == 0 ? 640f : 1780f);
+                float baseY = 1080f - _height + 160f;
+                float peakY = 1080f - _height - (i == 0 ? 150f : 110f);
+                this.SpanColoredPolygon([new(vx - 340f, baseY), new(vx - 52f, peakY), new(vx + 52f, peakY), new(vx + 340f, baseY)], _crest.Darkened(0.22f));
+                this.SpanColoredPolygon([new(vx - 46f, peakY), new(vx + 46f, peakY), new(vx + 24f, peakY + 26f), new(vx - 24f, peakY + 26f)], Palette.LavaSurface with { A = 0.85f });
+                this.SpanPolyline([new(vx - 12f, peakY + 14f), new(vx - 36f, peakY + 140f), new(vx - 18f, baseY - 20f)], Palette.LavaSurface with { A = 0.55f }, 9f, true);
+                this.SpanPolyline([new(vx + 16f, peakY + 18f), new(vx + 48f, peakY + 170f), new(vx + 26f, baseY - 10f)], Palette.LavaCore with { A = 0.35f }, 5f, true);
+                Toon.Glow(this, new Vector2(vx, peakY + 6f), 110f, Palette.LavaSurface with { A = 0.32f });
+            }
         }
     }
 
@@ -216,13 +261,15 @@ public partial class BackgroundNode : CanvasLayer
         private readonly float _centerY;
         private readonly float _alpha;
         private readonly float _scale;
+        private readonly Color _color;
 
-        public MistBandLayer(int seed, float centerY, float alpha, float scale)
+        public MistBandLayer(int seed, float centerY, float alpha, float scale, Color color)
         {
             _seed = seed;
             _centerY = centerY;
             _alpha = alpha;
             _scale = scale;
+            _color = color;
         }
 
         public override void _Draw()
@@ -238,7 +285,7 @@ public partial class BackgroundNode : CanvasLayer
                     float w = (460f + 360f * Toon.Hash(_seed + i, 3)) * _scale;
                     float h = (140f + 90f * Toon.Hash(_seed + i, 4)) * _scale;
                     DrawTextureRect(tex, new Rect2(cx - w * 0.5f, cy - h * 0.5f, w, h), false,
-                        Palette.Mist with { A = _alpha * (0.7f + 0.3f * Toon.Hash(_seed + i, 5)) });
+                        _color with { A = _alpha * (0.7f + 0.3f * Toon.Hash(_seed + i, 5)) });
                 }
             }
         }
@@ -252,8 +299,9 @@ public partial class BackgroundNode : CanvasLayer
         private readonly Color _treeDark;
         private readonly float _height;
         private readonly float _amp;
+        private readonly bool _hell;
 
-        public MidForestLayer(int seed, Color hill, Color tree, Color treeDark, float height, float amp)
+        public MidForestLayer(int seed, Color hill, Color tree, Color treeDark, float height, float amp, bool hell = false)
         {
             _seed = seed;
             _hill = hill;
@@ -261,6 +309,7 @@ public partial class BackgroundNode : CanvasLayer
             _treeDark = treeDark;
             _height = height;
             _amp = amp;
+            _hell = hell;
         }
 
         public override void _Draw()
@@ -283,16 +332,19 @@ public partial class BackgroundNode : CanvasLayer
             }
 
             pts.Add(new Vector2(ox + TileWidth, 1450f));
-            cols.Add(_hill.Lerp(Palette.Mist, 0.28f));
+            cols.Add(_hell ? Palette.LavaMid.Lerp(_hill, 0.72f) : _hill.Lerp(Palette.Mist, 0.28f));
             pts.Add(new Vector2(ox, 1450f));
-            cols.Add(_hill.Lerp(Palette.Mist, 0.28f));
+            cols.Add(_hell ? Palette.LavaMid.Lerp(_hill, 0.72f) : _hill.Lerp(Palette.Mist, 0.28f));
             this.SpanPolygon(pts.ToArray(), cols.ToArray());
 
             foreach (var tr in trees)
             {
                 int idx = Math.Clamp((int)MathF.Round(tr.X / TileWidth * n), 0, n);
                 float baseY = ridge[idx] + 34f;
-                DrawBranchingSilhouette(this, new Vector2(ox + tr.X, baseY), tr, _tree with { A = 0.72f }, _treeDark with { A = 0.65f }, 0.62f, 240f);
+                if (_hell)
+                    DrawObsidianSpire(this, new Vector2(ox + tr.X, baseY + 120f), tr.Height * 0.72f, tr.TrunkWidth * 1.6f, _tree, tr.Seed);
+                else
+                    DrawBranchingSilhouette(this, new Vector2(ox + tr.X, baseY), tr, _tree with { A = 0.72f }, _treeDark with { A = 0.65f }, 0.62f, 240f);
             }
         }
     }
@@ -303,13 +355,15 @@ public partial class BackgroundNode : CanvasLayer
         private readonly Color _trunk;
         private readonly Color _canopy;
         private readonly float _height;
+        private readonly bool _hell;
 
-        public NearTreeSilhouetteLayer(int seed, Color trunk, Color canopy, float height)
+        public NearTreeSilhouetteLayer(int seed, Color trunk, Color canopy, float height, bool hell = false)
         {
             _seed = seed;
             _trunk = trunk;
             _canopy = canopy;
             _height = height;
+            _hell = hell;
         }
 
         public override void _Draw()
@@ -321,16 +375,36 @@ public partial class BackgroundNode : CanvasLayer
                 foreach (var tr in trees)
                 {
                     float baseY = 1080f - _height + 70f + (Toon.Hash(tr.Seed, 21) - 0.5f) * 35f;
-                    DrawBranchingSilhouette(this, new Vector2(ox + tr.X, baseY), tr, _trunk with { A = 0.80f }, _canopy with { A = 0.74f }, 0.92f, 360f);
+                    if (_hell)
+                        DrawObsidianSpire(this, new Vector2(ox + tr.X, baseY + 220f), tr.Height * 0.95f, tr.TrunkWidth * 2.1f, _trunk, tr.Seed);
+                    else
+                        DrawBranchingSilhouette(this, new Vector2(ox + tr.X, baseY), tr, _trunk with { A = 0.80f }, _canopy with { A = 0.74f }, 0.92f, 360f);
                 }
 
-                // Soft continuous ground mist bank over tree roots so trunks melt smoothly into the swamp horizon.
+                var haze = _hell ? Palette.LavaMid.Lerp(_trunk, 0.55f) : _trunk.Lerp(Palette.Mist, 0.35f);
                 Toon.GradientRect(this, new Rect2(ox, 1080f - _height + 40f, TileWidth, 140f),
-                    _trunk.Lerp(Palette.Mist, 0.35f) with { A = 0.0f }, _trunk.Darkened(0.08f) with { A = 0.88f });
+                    haze with { A = 0.0f }, _trunk.Darkened(0.08f) with { A = 0.88f });
                 Toon.GradientRect(this, new Rect2(ox, 1080f - _height + 180f, TileWidth, 420f),
                     _trunk.Darkened(0.08f) with { A = 0.88f }, _canopy with { A = 0.96f });
             }
         }
+    }
+
+    private static void DrawObsidianSpire(CanvasItem c, Vector2 root, float height, float width, Color fill, int seed)
+    {
+        float lean = (Toon.Hash(seed, 3) - 0.5f) * 90f;
+        float hw = width * 0.5f;
+        Vector2[] spire =
+        [
+            root + new Vector2(-hw, 0f),
+            root + new Vector2(-hw * 0.55f + lean * 0.4f, -height * 0.55f),
+            root + new Vector2(lean, -height),
+            root + new Vector2(hw * 0.6f + lean * 0.45f, -height * 0.5f),
+            root + new Vector2(hw, 0f),
+        ];
+        c.SpanColoredPolygon(spire, fill with { A = 0.88f });
+        c.SpanPolyline([root + new Vector2(lean * 0.25f, -height * 0.1f), root + new Vector2(lean * 0.6f, -height * 0.52f)],
+            Palette.LavaSurface with { A = 0.28f }, 3f, true);
     }
 
     private static void DrawBranchingSilhouette(CanvasItem c, Vector2 root, SwampTreeDef tr, Color fill, Color shade, float scale, float rootExtend)

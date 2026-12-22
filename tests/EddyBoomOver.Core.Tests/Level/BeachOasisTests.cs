@@ -7,7 +7,7 @@ namespace EddyBoomOver.Core.Tests.Level;
 /// <summary>Walk / jump / climb graph between surfaces, stricter than the real jump (341 px high).</summary>
 internal sealed class Traversal
 {
-    private const float MaxGap = 320f, MaxRise = 290f;
+    private const float MaxGap = 320f, MaxRise = 290f, SpringRise = 450f;
     private readonly List<Aabb> _s;
     private readonly HashSet<int> _reached = new();
 
@@ -20,12 +20,16 @@ internal sealed class Traversal
         _reached.Add(start);
         while (todo.TryDequeue(out int i))
             for (int j = 0; j < _s.Count; j++)
-                if ((CanJump(_s[i], _s[j]) || l.Climbables.Any(c => Touches(c.Rect, _s[i]) && Touches(c.Rect, _s[j]))) && _reached.Add(j))
+                if ((CanJump(_s[i], _s[j]) || l.SpringPads.Any(p => Springs(p, _s[i], _s[j])) || l.Climbables.Any(c => Touches(c.Rect, _s[i]) && Touches(c.Rect, _s[j]))) && _reached.Add(j))
                     todo.Enqueue(j);
     }
 
     private static bool CanJump(Aabb a, Aabb b) =>
         MathF.Max(b.Left - a.Right, a.Left - b.Right) <= MaxGap && a.Top - b.Top <= MaxRise;
+
+    private static bool Springs(SpringPadDef pad, Aabb from, Aabb to) =>
+        from.ContainsX(pad.Feet.X) && MathF.Abs(from.Top - pad.Feet.Y) < 1f &&
+        pad.Feet.Y - to.Top <= SpringRise && to.Left - pad.Feet.X <= MaxGap && pad.Feet.X - to.Right <= MaxGap;
 
     private static bool Touches(Aabb climb, Aabb s) =>
         climb.Right >= s.Left - 10f && climb.Left <= s.Right + 10f && s.Top >= climb.Top && s.Top <= climb.Bottom + 5f;
@@ -40,13 +44,13 @@ internal sealed class Traversal
 
 public class LevelCatalogTests
 {
-    public static TheoryData<string> Ids => new(LevelCatalog.Ids);
+    public static TheoryData<string> Ids => new(LevelCatalog.PlayableNodes.Select(n => n.Id));
 
     [Theory]
     [MemberData(nameof(Ids))]
     public void MG01_Magic_item_is_a_reachable_detour(string id)
     {
-        var l = LevelCatalog.Create(id);
+        var l = LevelCatalog.CreateLayout(id);
         Assert.True(new Traversal(l).Reaches(l.MagicSpot), "magic reachable");
         Assert.False(l.IsInsideSolid(l.MagicSpot));
 
@@ -58,24 +62,20 @@ public class LevelCatalogTests
     }
 
     [Fact]
-    public void BL05_Levels_chain_and_loop()
+    public void BL05_Beach_is_a_map_stop_between_worlds_1_and_2()
     {
-        Assert.Equal(["1-1", "P-1"], LevelCatalog.Ids);
-        Assert.Equal("P-1", LevelCatalog.Next("1-1"));
-        Assert.Equal("1-1", LevelCatalog.Next("P-1"));
-        Assert.All(LevelCatalog.Ids, id => Assert.Equal(id, LevelCatalog.Create(id).Id));
-    }
+        Assert.Equal(["1-1", "P-1", "2-1"], LevelCatalog.PlayableNodes.Select(n => n.Id));
+        Assert.Equal("P-1", LevelCatalog.CreateLayout("P-1").Id);
 
-    [Fact]
-    public void BL05_Level_can_be_selected_by_argument()
-    {
-        Assert.Equal("P-1", LevelCatalog.Select(["--fx=low", "--level=P-1"]));
-        Assert.Equal("1-1", LevelCatalog.Select(["--level=nope"]));
-        Assert.Equal("1-1", LevelCatalog.Select([]));
+        var progress = new WorldProgress();
+        Assert.False(progress.IsUnlocked("P-1"));
+        progress.RecordCompletion("1-1", new Tally(1, 1, 1), 10f);
+        Assert.True(progress.IsUnlocked("P-1"));
+        Assert.True(progress.IsUnlocked("2-1"), "the beach stays optional");
     }
 }
 
-/// <summary>Spec 014: level design contract.</summary>
+/// <summary>Spec 018: level design contract.</summary>
 public class BeachOasisTests
 {
     private readonly LevelLayout _l = BeachOasis.Create();

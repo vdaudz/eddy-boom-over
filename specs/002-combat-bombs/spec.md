@@ -24,7 +24,7 @@ Le cœur comique : frapper un Chat-Bombe à la batte pour l'envoyer exploser ail
 | CB-13 | explosion de rayon R | — | touche toute boîte dont la distance au centre ≤ R | `BlastTests.CB13_*` |
 | CB-14 | Pieuvre de la fosse | cycle | sous l'acide, bulles (télégraphe), tentacules dressées (létales), redescente | `OctopusTests.CB14_*` |
 | CB-15 | chats à mèche allumée | le joueur meurt | ils reviennent en patrouille à leur point de départ | `CB15_*` |
-| CB-16 | contact joueur ↔ chat actif | — | le chat explose (mort « calciné ») | selftest |
+| CB-16 | contact joueur ↔ chat actif | — | ~~le chat explose~~ → remplacé par PT-01 (spec 015) : le contact allume la mèche, le chat n'explose qu'à la fin du décompte | `PlaytestTuningTests.PT01_*` |
 
 ## Hors périmètre
 - Chat Zombie, Chat-Laser, Patate trampoline, troncs cloutés (mondes suivants).

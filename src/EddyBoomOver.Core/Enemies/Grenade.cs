@@ -6,7 +6,7 @@ namespace EddyBoomOver.Core.Enemies;
 
 public enum GrenadeState { Inactive, Live, Batted, Exploded }
 
-/// <summary>Grenade thrown by a grenadier: can be batted back once (spec 013). The host moves and bounces it.</summary>
+/// <summary>Grenade thrown by a grenadier: can be batted back once (spec 017). The host moves and bounces it.</summary>
 public sealed class Grenade
 {
     public const float Gravity = 1800f;

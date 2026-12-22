@@ -4,7 +4,7 @@ using EddyBoomOver.Core.Geometry;
 namespace EddyBoomOver.Core.Level;
 
 /// <summary>
-/// "L'Oasis Explosive" P-1 (spec 014). Left to right: beach with a dune, piers over the sea (octopus), palm islet
+/// "L'Oasis Explosive" P-1 (spec 018). Left to right: beach with a dune, piers over the sea (octopus), palm islet
 /// (rope up the palm tree = detour to the magic item above the sea), oasis bridge, pyramid, desert, EXIT.
 /// </summary>
 public static class BeachOasis

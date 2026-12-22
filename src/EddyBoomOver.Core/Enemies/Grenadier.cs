@@ -8,7 +8,7 @@ public enum GrenadierState { Idle, Aiming, Stunned, Destroyed, Hexed }
 
 public enum GrenadierEvent { None, Aim, Throw }
 
-/// <summary>Beach monster throwing grenades at the player (spec 013).</summary>
+/// <summary>Beach monster throwing grenades at the player (spec 017).</summary>
 public sealed class Grenadier
 {
     public const float RangeX = 900f;

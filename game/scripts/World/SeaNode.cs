@@ -4,7 +4,7 @@ using Godot;
 
 namespace EddyBoomOver.Game.World;
 
-/// <summary>Turquoise water of the beach theme (spec 014): same rules as a toxic pit, drawn in front of the actors.</summary>
+/// <summary>Turquoise water of the beach theme (spec 018): same rules as a toxic pit, drawn in front of the actors.</summary>
 public partial class SeaNode : Node2D
 {
     public static readonly Color Surface = new("4cc9d8");

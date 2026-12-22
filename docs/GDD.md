@@ -33,7 +33,7 @@ Un jeu de **plateforme 2D style cartoon** dynamique et vertical (inspiré de *Ra
 * **Chat-Bombe :** Ennemi mobile avec une mèche allumée. Peut être renvoyé à la batte ou désamorcé.
 * **Gueule-Plante :** Ennemi statique sur les rebords qui claque des dents.
 * **Patate-Cratères :** Créature rebondissante servant d'obstacle ou de trampoline.
-* **Grenadier :** Monstre en bouée canard qui lance des grenades ; on les lui renvoie à la batte (spec 013).
+* **Grenadier :** Monstre en bouée canard qui lance des grenades ; on les lui renvoie à la batte (spec 017).
 * **Chat Zombie :** Ennemi lent rôdant sur les plateformes et échafaudages.
 * **Pieuvre Géante (3 yeux) :** Menace située dans les fosses d'acide/eau toxique en bas de l'écran.
 * **Chat-Laser :** Tire des faisceaux lasers croisés (référence au pointeur laser d'*Exploding Kittens*).
@@ -47,7 +47,7 @@ Un jeu de **plateforme 2D style cartoon** dynamique et vertical (inspiré de *Ra
   * **Chatons dorés :** Équivalent des *Lums* dans *Rayman* (guident le joueur sur les trajectoires de saut).
   * **Tacocats :** Bonus de score / objets cachés.
   * **Kits de désamorçage (Pinces / Lasers) :** Permettent de désactiver les chats-bombes ou pièges.
-* **Objet magique (un par niveau, dans un détour) :** potion en Erlenmeyer ou baguette, tirée au hasard, à l'effet imprévisible et parfois mortel (spec 012).
+* **Objet magique (un par niveau, dans un détour) :** potion en Erlenmeyer ou baguette, tirée au hasard, à l'effet imprévisible et parfois mortel (spec 016).
 * **HUD minimaliste :**
   * Vies (cœurs en forme de têtes de chats) en haut à gauche.
   * Compteur `DEFUSE` (chats désamorcés) et collectibles.

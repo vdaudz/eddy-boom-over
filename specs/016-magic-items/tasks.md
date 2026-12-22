@@ -1,4 +1,4 @@
-# 013 — Grenadiers — Tâches
+# 016 — Potions & baguettes — Tâches
 
 - [x] Choix de design validés (questions de cadrage)
 - [x] Tests écrits pour chaque AC

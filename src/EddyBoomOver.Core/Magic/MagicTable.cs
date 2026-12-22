@@ -12,7 +12,7 @@ public enum MagicEffect
 
 public readonly record struct MagicOdds(MagicEffect Effect, int Weight);
 
-/// <summary>Weighted random draws of the magic items (spec 012, MG-02/03). Rolls are in [0, 1).</summary>
+/// <summary>Weighted random draws of the magic items (spec 016, MG-02/03). Rolls are in [0, 1).</summary>
 public static class MagicTable
 {
     private static readonly MagicOdds[] Potion =

@@ -5,7 +5,7 @@ using Aabb = EddyBoomOver.Core.Geometry.Aabb;
 
 namespace EddyBoomOver.Game.World;
 
-/// <summary>Palms, parasol, bucket, sand castle, cacti… placed by the layout and baked (spec 014, PF-13).</summary>
+/// <summary>Palms, parasol, bucket, sand castle, cacti… placed by the layout and baked (spec 018, PF-13).</summary>
 public partial class BeachPropsNode : Node2D, IBakedArt
 {
     private IReadOnlyList<DecorDef> _decor = [];

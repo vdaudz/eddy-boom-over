@@ -17,10 +17,32 @@ public partial class WorldPropsNode : Node2D, IBakedArt
 
     private readonly List<HeroTree> _trees = new();
     private readonly List<(Vector2 Base, int Seed)> _shrubs = new();
+    private LevelTheme _theme = LevelTheme.Swamp;
 
     public static WorldPropsNode Create(LevelLayout layout)
     {
-        var node = new WorldPropsNode { Name = "WorldProps", ZIndex = -3 };
+        var node = new WorldPropsNode { Name = "WorldProps", ZIndex = -3, _theme = layout.Theme };
+
+        if (layout.Theme == LevelTheme.Hell)
+        {
+            float[] spireXs = [260f, 940f, 2260f, 2860f, 3980f, 4560f, 5240f, 6160f, 6500f, 8720f];
+            for (int i = 0; i < spireXs.Length; i++)
+            {
+                var p = layout.Platforms.FirstOrDefault(pl => !pl.IsOneWay && pl.Rect.Width >= 250f && pl.Rect.ContainsX(spireXs[i]));
+                if (p != default && p.Rect.Y < 1700f)
+                    node._trees.Add(new HeroTree(new Vector2(spireXs[i], p.Rect.Y - 2f), 260f + 160f * Toon.Hash(i, 7), 110f, i % 2 == 0 ? 1 : -1, 300 + i * 19, false));
+            }
+
+            float[] crystalXs = [150f, 680f, 2400f, 2740f, 4120f, 5420f, 5900f, 6720f, 8600f, 9020f];
+            for (int i = 0; i < crystalXs.Length; i++)
+            {
+                var p = layout.Platforms.FirstOrDefault(pl => !pl.IsOneWay && pl.Rect.Width >= 220f && pl.Rect.ContainsX(crystalXs[i]));
+                if (p != default && p.Rect.Y < 1700f)
+                    node._shrubs.Add((new Vector2(crystalXs[i], p.Rect.Y - 2f), 500 + i * 13));
+            }
+
+            return node;
+        }
 
         // Hero leaning swamp trees anchored behind the solid stone platforms.
         node.PlaceTreeIfSupported(layout, 185f, 1500f, 470f, 250f, 1, 11);
@@ -68,8 +90,46 @@ public partial class WorldPropsNode : Node2D, IBakedArt
 
     public override void _Draw()
     {
+        if (_theme == LevelTheme.Hell)
+        {
+            foreach (var sh in _shrubs) DrawLavaCrystal(sh.Base, sh.Seed);
+            foreach (var t in _trees) DrawHellSpire(t);
+            return;
+        }
+
         foreach (var sh in _shrubs) DrawShrub(sh.Base, sh.Seed);
         foreach (var t in _trees) DrawHeroTree(t);
+    }
+
+    private void DrawHellSpire(HeroTree t)
+    {
+        float h = t.Height, w = 34f + Toon.Hash(t.Seed, 2) * 28f;
+        float lean = t.Facing * (20f + 30f * Toon.Hash(t.Seed, 3));
+        Vector2[] poly =
+        [
+            t.Base + new Vector2(-w, 4f),
+            t.Base + new Vector2(-w * 0.62f + lean * 0.35f, -h * 0.56f),
+            t.Base + new Vector2(lean, -h),
+            t.Base + new Vector2(w * 0.58f + lean * 0.42f, -h * 0.5f),
+            t.Base + new Vector2(w, 4f),
+        ];
+        this.SpanColoredPolygon(poly, Palette.HellRockDark);
+        this.SpanColoredPolygon([t.Base + new Vector2(-w * 0.2f, 2f), t.Base + new Vector2(lean, -h), t.Base + new Vector2(w * 0.58f + lean * 0.42f, -h * 0.5f), t.Base + new Vector2(w * 0.72f, 2f)], Palette.HellRock);
+        this.SpanPolyline([t.Base + new Vector2(-w * 0.1f, -h * 0.1f), t.Base + new Vector2(lean * 0.35f, -h * 0.45f), t.Base + new Vector2(lean * 0.7f, -h * 0.72f)], Palette.LavaSurface with { A = 0.78f }, 3.2f, true);
+        Toon.Closed(this, poly, Palette.Ink, 2.4f);
+    }
+
+    private void DrawLavaCrystal(Vector2 root, int seed)
+    {
+        for (int i = -1; i <= 1; i++)
+        {
+            float h = 24f + 22f * Toon.Hash(seed + i, 1);
+            float w = 8f + 5f * Toon.Hash(seed + i, 2);
+            float tilt = i * 11f;
+            Vector2[] shard = [root + new Vector2(i * 10f - w * 0.5f, 2f), root + new Vector2(tilt - w * 0.2f, -h * 0.68f), root + new Vector2(tilt, -h), root + new Vector2(tilt + w * 0.35f, -h * 0.62f), root + new Vector2(i * 10f + w * 0.5f, 2f)];
+            this.SpanColoredPolygon(shard, i == 0 ? Palette.LavaSurface : Palette.LavaMid);
+            Toon.Closed(this, shard, Palette.Ink with { A = 0.78f }, 1.8f);
+        }
     }
 
     private void DrawShrub(Vector2 root, int seed)

@@ -5,7 +5,7 @@ using NVec = System.Numerics.Vector2;
 
 namespace EddyBoomOver.Game.Actors;
 
-/// <summary>Wrong note falling from the sky: growing shadow, then SPLAT (spec 012, MG-11).</summary>
+/// <summary>Wrong note falling from the sky: growing shadow, then SPLAT (spec 016, MG-11).</summary>
 public partial class GiantNoteNode : Node2D
 {
     private float _shown;

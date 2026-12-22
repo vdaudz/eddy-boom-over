@@ -2,7 +2,7 @@ using Godot;
 
 namespace EddyBoomOver.Game.Render;
 
-/// <summary>Beach props drawn from their ground anchor (spec 014).</summary>
+/// <summary>Beach props drawn from their ground anchor (spec 018).</summary>
 public static class PropArt
 {
     public static readonly Color Leaf = new("3fa04b");

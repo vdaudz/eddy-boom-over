@@ -1,4 +1,4 @@
-# 012 — Potions & baguettes magiques
+# 016 — Potions & baguettes magiques
 
 > Source : demande utilisateur (planches *Game Over*) · Statut : implémentée
 
@@ -22,9 +22,9 @@ chaque usage : bon, gênant, parfois mortel (« chaos total », choix validé).
 | MG-05 | potion à durée active | le temps passe / mort | l'effet se termine ; la mort l'annule, l'objet non utilisé est conservé | `MG05_*` |
 | MG-06 | Plume, Turbo, Tournis | le joueur bouge | gravité ×0,5 / vitesse ×1,6 / gauche et droite inversées | `MotorModifiersTests.MG06_*` |
 | MG-07 | Mini | — | hurtbox ×0,5, batte trop lourde (pas de swing) | `MG07_*` |
-| MG-08 | Monstre | contact / explosion | invulnérable (sauf noyade, acide, chute) et écrase les ennemis touchés | `MG08_*` + selftest |
+| MG-08 | Monstre | contact / explosion | invulnérable (sauf noyade, acide, lave, chute) et écrase les ennemis touchés, sauf le boss | `MG08_*` + selftest |
 | MG-09 | sort visant un ennemi | — | cible = ennemi actif le plus proche devant le joueur, à ≤ 700 px | `SpellTargetingTests.MG09_*` |
-| MG-10 | Métamorphose | cible | l'ennemi devient un objet inoffensif | `MG10_*` + selftest |
+| MG-10 | Métamorphose | cible | l'ennemi devient un objet inoffensif (le boss résiste) | `MG10_*` + selftest |
 | MG-11 | Note géante | — | ombre 0,8 s à l'endroit du lanceur, puis chute : écrase tout ce qui est dessous | `GiantNoteTests.MG11_*` |
 | MG-12 | Cœur | vies < max | +1 vie, jamais au-delà du maximum | `SpellTests.MG12_*` |
 | MG-13 | touche Magie | clavier / manette | `L` ou `V` / bouton nord (Y) | `MG13_*` |

@@ -4,7 +4,7 @@ using EddyBoomOver.Core.Progress;
 
 namespace EddyBoomOver.Core.Tests.Enemies;
 
-/// <summary>Spec 013: grenadiers and returnable grenades.</summary>
+/// <summary>Spec 017: grenadiers and returnable grenades.</summary>
 public class GrenadierTests
 {
     private const float Dt = 1f / 120f;

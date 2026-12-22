@@ -31,7 +31,7 @@ public sealed class PlayerMotor
     /// <summary>When frozen (defusing, dead) the motor ignores input and only brakes/falls.</summary>
     public bool IsFrozen { get; set; }
 
-    /// <summary>Temporary changes from a potion (spec 012, MG-06).</summary>
+    /// <summary>Temporary changes from a potion (spec 016, MG-06).</summary>
     public MotorModifiers Modifiers { get; set; } = MotorModifiers.None;
 
     public Vector2 Step(in PlayerInput input, in MotorContext ctx, float dt)
@@ -170,6 +170,17 @@ public sealed class PlayerMotor
         _jumpCut = false;
         IsFrozen = false;
         LastJump = JumpKind.None;
+    }
+
+    /// <summary>Applies an external launch impulse (spring pad, stomp bounce, knockback).</summary>
+    public void ApplyImpulse(Vector2 velocity, bool resetAirJumps = false)
+    {
+        IsClimbing = false;
+        _coyote = 0f;
+        _buffer = 0f;
+        _jumpCut = true;
+        if (resetAirJumps) AirJumpsUsed = 0;
+        Velocity = velocity;
     }
 
     public void ForceFacing(int facing) => Facing = facing >= 0 ? 1 : -1;

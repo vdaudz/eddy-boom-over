@@ -1,4 +1,4 @@
-# 013 — Grenadiers & grenades renvoyables
+# 017 — Grenadiers & grenades renvoyables
 
 > Source : demande utilisateur (planches *Game Over*) · Statut : implémentée
 

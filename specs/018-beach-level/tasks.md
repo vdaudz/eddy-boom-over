@@ -1,4 +1,4 @@
-# 012 — Potions & baguettes — Tâches
+# 018 — Oasis Explosive — Tâches
 
 - [x] Choix de design validés (questions de cadrage)
 - [x] Tests écrits pour chaque AC

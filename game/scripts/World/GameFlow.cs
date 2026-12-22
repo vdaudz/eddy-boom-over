@@ -29,22 +29,16 @@ public partial class GameFlow : Node
 
         if (_world.IsComplete)
         {
-            if (_world.CompleteFor > 1f && Godot.Input.IsActionJustPressed(ActionNames.Jump))
+            if (_world.CompleteFor > 1f)
             {
-                LevelSession.Advance();
-                Restart(tree);
+                if (Godot.Input.IsActionJustPressed(ActionNames.Jump)) _world.ReturnToMap();
+                else if (Godot.Input.IsActionJustPressed(ActionNames.Restart)) _world.RestartLevel();
             }
-
             return;
         }
 
         if (Godot.Input.IsActionJustPressed(ActionNames.Pause) && !select) tree.Paused = !tree.Paused;
-        else if (tree.Paused && Godot.Input.IsActionJustPressed(ActionNames.Restart)) Restart(tree);
-    }
-
-    private static void Restart(SceneTree tree)
-    {
-        tree.Paused = false;
-        tree.ReloadCurrentScene();
+        else if (tree.Paused && Godot.Input.IsActionJustPressed(ActionNames.Restart)) _world.RestartLevel();
+        else if (tree.Paused && Godot.Input.IsActionJustPressed(ActionNames.Defuse)) _world.ReturnToMap();
     }
 }

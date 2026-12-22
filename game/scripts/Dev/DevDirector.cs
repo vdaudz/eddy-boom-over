@@ -17,7 +17,7 @@ namespace EddyBoomOver.Game.Dev;
 ///   --selftest            in-engine integration scenarios, exit code 0/1 (CI)
 ///   --screenshots=DIR     scripted tour saving PNGs (docs, PR previews)
 ///   --fxshots=DIR         close-ups of characters and effects, frame by frame (spec 007)
-///   --magicshots=DIR      magic items and, with --level=P-1, the beach level (specs 012 to 014)
+///   --magicshots=DIR      magic items and, with --level=P-1, the beach level (specs 016 to 018)
 ///   --demo                scripted run through the level (use with --write-movie)
 ///   --magicreel           1-1 detour, then every main magic effect, forced (use with --write-movie)
 ///   --perfbench[=FILE]    demo run while sampling real frame time, slow motion, CPU and allocations (spec 011)
@@ -45,7 +45,8 @@ public partial class DevDirector : Node
     public static void AttachIfRequested(GameWorld world)
     {
         var args = OS.GetCmdlineUserArgs();
-        if (args.Contains("--selftest")) world.AddChild(new DevDirector(world, "selftest", ""));
+        if (args.Contains("--selftest-hell")) world.AddChild(new DevDirector(world, "selftest-hell", ""));
+        else if (args.Contains("--selftest")) world.AddChild(new DevDirector(world, "selftest", ""));
         else if (args.FirstOrDefault(a => a.StartsWith("--screenshots=")) is { } s) world.AddChild(new DevDirector(world, "screenshots", s.Split('=', 2)[1]));
         else if (args.FirstOrDefault(a => a.StartsWith("--fxshots=")) is { } fxs) world.AddChild(new DevDirector(world, "fxshots", fxs.Split('=', 2)[1]));
         else if (args.FirstOrDefault(a => a.StartsWith("--magicshots=")) is { } ms) world.AddChild(new DevDirector(world, "magicshots", ms.Split('=', 2)[1]));
@@ -76,6 +77,7 @@ public partial class DevDirector : Node
             {
                 case "selftest": await (_w.Layout.Theme == Core.Level.LevelTheme.Beach ? BeachSelfTest() : SelfTest()); break;
                 case "magicshots": await MagicScreenshots(_arg); break;
+                case "selftest-hell": await SelfTestHell(); break;
                 case "screenshots": await Screenshots(_arg); break;
                 case "fxshots": await FxShots(_arg); break;
                 case "demo": await Demo(); break;
@@ -265,7 +267,69 @@ public partial class DevDirector : Node
         await Ticks60(5);
         Check("VS-10 exit completes level", _w.IsComplete);
 
-        await GoToNextLevel();
+        await GoToBeachFromMap();
+    }
+
+    private async Task SelfTestHell()
+    {
+        var l = _w.Layout;
+        await Seconds(0.8f);
+        Check("HL-01 hell layout loaded", l.Id == "2-1" && l.Theme == EddyBoomOver.Core.Level.LevelTheme.Hell);
+        Check("HL-02 spawn on floor", P.IsOnFloor() && MathF.Abs(P.Feet.X - l.PlayerSpawn.X) < 5f, $"feet={P.Feet}");
+
+        // Mushroom spring pad bounce.
+        var pad = _w.Nodes.SpringPads[0];
+        Teleport(pad.Position.X, pad.Position.Y - 12f, 1);
+        await Ticks60(8);
+        Check("HL-05 spring pad launches player", P.Feet.Y < pad.Position.Y - 80f, $"y={P.Feet.Y:0}");
+
+        // PT-01: landing right on a Chat-Bombe lights its fuse but does not blow up on contact.
+        var touched = Cat(0);
+        int deathsBefore = _w.Lives.DeathCount;
+        Teleport(touched.Model.Position.X, touched.Model.Position.Y, 1);
+        await Ticks60(6);
+        Check("PT-01 contact lights fuse without exploding",
+            touched.Model.State == BombCatState.FuseLit && _w.Lives.DeathCount == deathsBefore,
+            $"state={touched.Model.State} deaths={_w.Lives.DeathCount}");
+        Check("PT-02 countdown shown", touched.Model.FuseSecondsLeft == 3, $"secs={touched.Model.FuseSecondsLeft}");
+        await Until(() => touched.Model.State == BombCatState.Exploded || _w.Lives.IsDead, 5f);
+        await Alive();
+
+        // BuffCat bat clang + stomp + blast defeat.
+        var bc = _w.Nodes.BuffCats[0];
+        Teleport(bc.Model.Position.X - 80f, bc.Model.Position.Y, 1);
+        Hold(Attack, 0.05f);
+        await Ticks60(10);
+        Check("BC-04 bat clangs off BuffCat abs", bc.Model.IsAlive, $"state={bc.Model.State}");
+        bc.Model.DefeatByBlast();
+        await Ticks60(2);
+        Check("BC-06 blast defeats BuffCat", bc.Model.State == BuffCatState.Defeated);
+
+        await CheckHellMagic();
+
+        // Boss wake -> bomb hit -> defuse x3 -> exit unlocked -> complete!
+        var boss = _w.Boss!;
+        Teleport(boss.Model.Arena.ArenaTriggerX + 40f, boss.Model.Arena.BossFeet.Y, 1);
+        await Ticks60(4);
+        Check("HL-06 boss wakes up", boss.Model.State == BossState.Active, $"state={boss.Model.State}");
+
+        for (int i = 0; i < SupremeBossCat.MaxHp; i++)
+        {
+            boss.Model.OnBombHit();
+            Check($"HL-09 boss vulnerable #{i + 1}", boss.Model.State == BossState.Vulnerable);
+            Teleport(boss.Model.Arena.DefuseButtonFeet.X, boss.Model.Arena.DefuseButtonFeet.Y - 4f, 1);
+            await Ticks60(4);
+            if (i < SupremeBossCat.MaxHp - 1) await Seconds(SupremeBossCat.HurtDuration + 0.1f);
+        }
+
+        Check("HL-11 boss defeated unlocks exit", boss.Model.State == BossState.Defeated && !boss.Model.IsExitLocked);
+        Teleport(l.Exit.X - 40f, l.Exit.Y, 1);
+        await Ticks60(5);
+        Check("HL-11 exit completes hell level", _w.IsComplete);
+
+        GD.Print($"[selftest-hell] {_checks - _failures.Count}/{_checks} passed");
+        if (_failures.Count > 0) GD.PrintErr($"[selftest-hell] FAILED: {string.Join(", ", _failures)}");
+        GetTree().Quit(_failures.Count == 0 ? 0 : 1);
     }
 
     /// <summary>

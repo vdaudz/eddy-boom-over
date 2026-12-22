@@ -9,7 +9,7 @@ using NVec = System.Numerics.Vector2;
 
 namespace EddyBoomOver.Game.World;
 
-/// <summary>Magic items: pickup, draw and effects (spec 012).</summary>
+/// <summary>Magic items: pickup, draw and effects (spec 016).</summary>
 public partial class GameWorld
 {
     private const float FireballRadius = 170f;
@@ -112,6 +112,8 @@ public partial class GameWorld
             if (g.Model.IsActive) list.Add((g.Model.Feet, () => g.Model.Hex()));
         foreach (var ch in _n.Chompers)
             if (ch.Model.State != ChomperState.Destroyed) list.Add((ch.Position.ToNumerics(), () => { ch.Model.Destroy(); ch.Visible = false; }));
+        foreach (var bc in _n.BuffCats)
+            if (bc.Model.IsAlive) list.Add((bc.Model.Position, () => { bc.Model.DefeatByBlast(); bc.Visible = false; }));
         return list;
     }
 
@@ -150,6 +152,7 @@ public partial class GameWorld
         foreach (var cat in _n.Cats) if (cat.Model.IsArmed && zone.Overlaps(cat.Model.Bounds)) cat.Model.Explode();
         foreach (var g in _n.Grenadiers) if (zone.Overlaps(g.Model.Bounds)) DestroyGrenadier(g);
         foreach (var ch in _n.Chompers) if (zone.Overlaps(ch.Model.Bounds)) ch.Model.Destroy();
+        foreach (var bc in _n.BuffCats) if (zone.Overlaps(bc.Model.Bounds)) bc.Model.DefeatByBlast();
         foreach (var t in _n.Tnts) if (zone.Overlaps(t.Model.Bounds)) t.Model.CatchBlast();
         if (!IsComplete && zone.Overlaps(Player.Hurtbox)) Kill(DeathCause.Crushed);
     }
@@ -171,6 +174,13 @@ public partial class GameWorld
             if (ch.Model.State == ChomperState.Destroyed || !body.Overlaps(ch.Model.Bounds)) continue;
             ch.Model.Destroy();
             Comic(ch.Position + new Vector2(0f, -140f), "CRUNCH !", Palette.TntRed, 54);
+            Shake(0.5f, 0.06f);
+        }
+
+        foreach (var bc in _n.BuffCats)
+        {
+            if (!body.Overlaps(bc.Model.Bounds) || !bc.Model.DefeatByBlast()) continue;
+            Comic(bc.GlobalPosition + new Vector2(0f, -155f), "CRUNCH !", Palette.TntRed, 54);
             Shake(0.5f, 0.06f);
         }
 

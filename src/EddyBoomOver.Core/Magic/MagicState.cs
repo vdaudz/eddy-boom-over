@@ -3,7 +3,7 @@ using EddyBoomOver.Core.Progress;
 
 namespace EddyBoomOver.Core.Magic;
 
-/// <summary>Magic item carried by the hero and potion effect in progress (spec 012, MG-04..08).</summary>
+/// <summary>Magic item carried by the hero and potion effect in progress (spec 016, MG-04..08).</summary>
 public sealed class MagicState
 {
     public const int WandCharges = 3;

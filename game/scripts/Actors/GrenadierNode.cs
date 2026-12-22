@@ -6,7 +6,7 @@ using NVec = System.Numerics.Vector2;
 
 namespace EddyBoomOver.Game.Actors;
 
-/// <summary>Beach monster in a duck ring and an army cap, throwing grenades (spec 013).</summary>
+/// <summary>Beach monster in a duck ring and an army cap, throwing grenades (spec 017).</summary>
 public partial class GrenadierNode : Node2D
 {
     public static readonly Rect2 CullBounds = new(-130f, -190f, 260f, 210f);

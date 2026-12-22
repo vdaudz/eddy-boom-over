@@ -4,7 +4,7 @@ using Godot;
 
 namespace EddyBoomOver.Game.World;
 
-/// <summary>Beach backdrop (spec 014): sunny sky, sea horizon, then two planes of dunes with palm silhouettes.</summary>
+/// <summary>Beach backdrop (spec 018): sunny sky, sea horizon, then two planes of dunes with palm silhouettes.</summary>
 public partial class BackgroundNode
 {
     private void AddBeachLayers(Material? wash)
