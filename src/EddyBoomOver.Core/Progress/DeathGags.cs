@@ -10,6 +10,9 @@ public static class DeathGags
         [DeathCause.Chomped] = ["Croqué !", "Miam, dit la plante.", "Pas végétarienne, celle-là.", "Mâché, recraché."],
         [DeathCause.Octopus] = ["Englouti !", "Câlin de pieuvre fatal.", "Trois yeux, zéro pitié.", "Aspiré !"],
         [DeathCause.Fall] = ["Disparu !", "Plouf… très loin.", "La gravité gagne toujours."],
+        [DeathCause.Lava] = ["Fondue de barbare !", "Trop chaud le jacuzzi.", "Brochette d'Eddy !", "À point… voire trop."],
+        [DeathCause.BuffCat] = ["Plié en deux par des abdos.", "Protéiné et expédié !", "Tablette de chocolat fatale.", "KO technique : pecs en acier."],
+        [DeathCause.Laser] = ["Épilé au laser !", "Grillé à la pointeur-cat.", "Découpé en tranches fines.", "Miaou-zap !"],
     };
 
     public static string Title => "GAME OVER";

@@ -16,6 +16,7 @@ public static class ProceduralMaterials
     private static ShaderMaterial? _backdrop;
     private static ShaderMaterial? _wood;
     private static ShaderMaterial? _water;
+    private static ShaderMaterial? _lava;
 
     public static PainterlyStyle CurrentStyle =>
         PainterlyStyle.From(FxQuality.Select(OS.GetCmdlineUserArgs(), Engine.GetArchitectureName()));
@@ -55,6 +56,20 @@ public static class ProceduralMaterials
         _waterShader ??= ResourceLoader.Load<Shader>("res://shaders/swamp_water.gdshader");
         if (_waterShader is null) return null;
         return _water ??= new ShaderMaterial { Shader = _waterShader };
+    }
+
+    public static ShaderMaterial? LavaWater()
+    {
+        var style = CurrentStyle;
+        if (!style.WaterShaderEnabled) return null;
+        _waterShader ??= ResourceLoader.Load<Shader>("res://shaders/swamp_water.gdshader");
+        if (_waterShader is null) return null;
+        if (_lava is not null) return _lava;
+        _lava = new ShaderMaterial { Shader = _waterShader };
+        _lava.SetShaderParameter("glow_color", new Vector3(1.0f, 0.72f, 0.22f));
+        _lava.SetShaderParameter("caustic_strength", 0.24f);
+        _lava.SetShaderParameter("flow_speed", 0.65f);
+        return _lava;
     }
 
     private static ShaderMaterial? MakeSurface(float grainStrength, float washScale, float warmShift)
