@@ -20,12 +20,9 @@ public static class LevelCatalog
 
     public static IReadOnlyList<MapNodeDef> MapNodes { get; } =
     [
-        new(SwampId, "Le Marais de la Litière", "Monde 1 · Marais", new(0.14f, 0.78f), true, false, null),
-        new("1-2", "La Passerelle Toxique", "Monde 1 · Marais", new(0.24f, 0.67f), false, false, SwampId),
-        new("1-B", "Gueule-Plante", "Monde 1 · Château", new(0.11f, 0.52f), false, true, "1-2"),
-        new("2-2", "Collines TNT", "Monde 2 · Cratères", new(0.56f, 0.76f), false, false, HellId),
-        new("3-1", "L'Usine de Chats-Bombes", "Monde 3 · Usine", new(0.52f, 0.52f), false, false, "2-2"),
-        new(HellId, "L'Enfer du Volcan", "Monde 4 · Enfer", new(0.82f, 0.40f), true, true, SwampId),
+        new(SwampId, "Le Marais de la Litière", "Monde 1 · Marais", new(0.20f, 0.62f), true, false, null),
+        new(HellId, "L'Enfer du Volcan", "Monde 2 · Enfer", new(0.52f, 0.50f), true, true, SwampId),
+        new("3-1", "Prochain Monde", "Monde 3 · À venir", new(0.82f, 0.58f), false, false, HellId),
     ];
 
     public static IEnumerable<MapNodeDef> PlayableNodes => MapNodes.Where(n => n.IsPlayable);

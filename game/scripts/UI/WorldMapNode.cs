@@ -8,9 +8,8 @@ using Godot;
 namespace EddyBoomOver.Game.UI;
 
 /// <summary>
-/// Fullscreen illustrated progression map inspired by docs/concept-art/01-world-map.jpg (spec 012).
-/// Shows the 5 biomes (Swamp, Cemetery, Potato Craters &amp; TNT, Bomb-Cat Factory, Volcano/Hell),
-/// global counters, animated mini Petit Barbare cursor, and selected level card.
+/// Simplified illustrated progression map (spec 012):
+/// 2 playable worlds (1-1 Swamp, 2-1 Hell + Boss) and 1 optional coming-soon milestone (3-1).
 /// </summary>
 public partial class WorldMapNode : Control
 {
@@ -128,56 +127,74 @@ public partial class WorldMapNode : Control
     private void DrawBiomes(Vector2 size)
     {
         float w = size.X, h = size.Y;
-        // Base sky/earth parchment gradient.
-        Toon.GradientRect(this, new Rect2(0f, 0f, w, h * 0.45f), new Color("7d6480"), new Color("d99b6a"));
-        Toon.GradientRect(this, new Rect2(0f, h * 0.45f, w, h * 0.55f), new Color("8c7d5e"), new Color("4d5c3e"));
+        // Soft dusk-to-parchment sky & warm horizon backdrop.
+        Toon.GradientRect(this, new Rect2(0f, 0f, w, h * 0.42f), new Color("5a4c6e"), new Color("c98d66"));
+        Toon.GradientRect(this, new Rect2(0f, h * 0.42f, w, h * 0.58f), new Color("35545e"), new Color("1f353d"));
 
-        // 1. World 1 — Swamp (bottom-left).
-        this.SpanColoredPolygon(Toon.EllipsePoints(stackalloc Vector2[20], new Vector2(w * 0.16f, h * 0.78f), new Vector2(w * 0.24f, h * 0.26f)), Palette.SwampMid);
-        this.SpanColoredPolygon(Toon.EllipsePoints(stackalloc Vector2[16], new Vector2(w * 0.15f, h * 0.74f), new Vector2(w * 0.14f, h * 0.12f)), Palette.SwampSurface);
-        // Tiny purple tentacles peeking out.
-        Toon.TaperedStroke(this, [new(w * 0.21f, h * 0.62f), new(w * 0.23f, h * 0.54f), new(w * 0.20f, h * 0.48f)], 16f, 5f, Palette.Octopus, null, Palette.OctopusDark, 2.2f);
-        Toon.TaperedStroke(this, [new(w * 0.25f, h * 0.60f), new(w * 0.27f, h * 0.51f), new(w * 0.29f, h * 0.47f)], 14f, 5f, Palette.Octopus, null, Palette.OctopusDark, 2.2f);
-        Toon.Text(this, new Vector2(w * 0.16f, h * 0.90f), "MARAIS DE LA LITIÈRE", 22, Palette.White, 5, HorizontalAlignment.Center, 380f);
+        // Soft drifting background clouds.
+        DrawMapCloud(new Vector2(w * 0.16f, h * 0.24f), 1.0f, new Color("f4e6d2") with { A = 0.22f });
+        DrawMapCloud(new Vector2(w * 0.78f, h * 0.23f), 1.2f, new Color("f4e6d2") with { A = 0.18f });
 
-        // 2. Cemetery of Lost Lives (top-left).
-        this.SpanColoredPolygon(Toon.EllipsePoints(stackalloc Vector2[18], new Vector2(w * 0.16f, h * 0.32f), new Vector2(w * 0.20f, h * 0.18f)), new Color("4d4354"));
-        for (int i = 0; i < 3; i++)
-        {
-            var gx = w * (0.08f + i * 0.06f);
-            var gy = h * (0.31f + (i % 2) * 0.03f);
-            Toon.Rect(this, new Rect2(gx, gy, 24f, 32f), Palette.Stone, 2.0f);
-        }
-        Toon.Text(this, new Vector2(w * 0.16f, h * 0.21f), "CIMETIÈRE DES VIES PERDUES", 20, Palette.White, 5, HorizontalAlignment.Center, 380f);
+        // 1. World 1 — Le Marais de la Litière (left island).
+        var swC = new Vector2(w * 0.20f, h * 0.62f);
+        this.SpanColoredPolygon(Toon.EllipsePoints(stackalloc Vector2[24], swC + new Vector2(0f, 18f), new Vector2(w * 0.165f, h * 0.155f)), new Color("2f4d28"));
+        this.SpanColoredPolygon(Toon.EllipsePoints(stackalloc Vector2[24], swC, new Vector2(w * 0.155f, h * 0.135f)), Palette.SwampMid);
+        this.SpanColoredPolygon(Toon.EllipsePoints(stackalloc Vector2[20], swC + new Vector2(-12f, -6f), new Vector2(w * 0.10f, h * 0.07f)), Palette.SwampSurface);
+        // Tiny wooden dock & bubbling pool.
+        Toon.Rect(this, new Rect2(swC + new Vector2(-w * 0.115f, -14f), new Vector2(54f, 22f)), Palette.Wood, 2.2f);
+        DrawCircle(swC + new Vector2(-w * 0.06f, -38f), 6f, Palette.SwampShimmer with { A = 0.8f });
+        DrawCircle(swC + new Vector2(-w * 0.04f, -26f), 4f, Palette.SwampShimmer with { A = 0.75f });
+        // Two playful purple tentacles peeking behind the swamp.
+        Toon.TaperedStroke(this, [swC + new Vector2(w * 0.06f, -30f), swC + new Vector2(w * 0.075f, -72f), swC + new Vector2(w * 0.055f, -104f)], 16f, 5f, Palette.Octopus, null, Palette.OctopusDark, 2.2f);
+        Toon.TaperedStroke(this, [swC + new Vector2(w * 0.095f, -22f), swC + new Vector2(w * 0.112f, -58f), swC + new Vector2(w * 0.125f, -84f)], 13f, 4f, Palette.Octopus, null, Palette.OctopusDark, 2.2f);
+        Toon.Text(this, new Vector2(swC.X, h * 0.785f), "1. MARAIS DE LA LITIÈRE", 22, Palette.White, 5, HorizontalAlignment.Center, 380f);
 
-        // 3. Potato Craters & TNT Hills (bottom-center).
-        this.SpanColoredPolygon(Toon.EllipsePoints(stackalloc Vector2[20], new Vector2(w * 0.56f, h * 0.78f), new Vector2(w * 0.26f, h * 0.24f)), new Color("c49b6c"));
-        Toon.ShadedEllipse(this, new Vector2(w * 0.48f, h * 0.76f), new Vector2(56f, 22f), new Color("7d5b3e"), 2.4f, shade: 0.2f);
-        Toon.Rect(this, new Rect2(w * 0.63f, h * 0.70f, 38f, 38f), Palette.Crate, 2.4f);
-        Toon.Text(this, new Vector2(w * 0.649f, h * 0.728f), "TNT", 12, Palette.TntRed, 3, HorizontalAlignment.Center, 60f);
-        Toon.Text(this, new Vector2(w * 0.56f, h * 0.90f), "CRATÈRE PATATE & TNT", 22, Palette.White, 5, HorizontalAlignment.Center, 380f);
+        // 2. World 2 — L'Enfer du Volcan + Boss (center island).
+        var hC = new Vector2(w * 0.52f, h * 0.52f);
+        this.SpanColoredPolygon(Toon.EllipsePoints(stackalloc Vector2[24], hC + new Vector2(0f, 34f), new Vector2(w * 0.175f, h * 0.165f)), Palette.HellRockDark);
+        this.SpanColoredPolygon(Toon.EllipsePoints(stackalloc Vector2[24], hC + new Vector2(0f, 18f), new Vector2(w * 0.16f, h * 0.14f)), new Color("5c2624"));
+        // Volcano cone behind node 2-1.
+        var vBase = hC + new Vector2(0f, 10f);
+        ReadOnlySpan<Vector2> volcano =
+        [
+            vBase + new Vector2(-148f, 34f),
+            vBase + new Vector2(-46f, -158f),
+            vBase + new Vector2(46f, -158f),
+            vBase + new Vector2(148f, 34f),
+        ];
+        this.SpanColoredPolygon(volcano, Palette.HellRock);
+        Toon.Closed(this, volcano, Palette.Ink, 3.0f);
+        // Glowing lava crater + flow.
+        this.SpanColoredPolygon([vBase + new Vector2(-42f, -158f), vBase + new Vector2(42f, -158f), vBase + new Vector2(18f, -124f), vBase + new Vector2(-18f, -124f)], Palette.LavaSurface);
+        this.SpanPolyline([vBase + new Vector2(-10f, -138f), vBase + new Vector2(-30f, -68f), vBase + new Vector2(-16f, 10f)], Palette.LavaSurface, 10f, true);
+        Toon.Glow(this, vBase + new Vector2(0f, -158f), 110f, Palette.LavaSurface with { A = 0.42f });
+        // Smoke puff & mini Boss Chat-Bombe silhouette atop the crater.
+        DrawMapCloud(vBase + new Vector2(48f, -206f), 0.72f, Palette.AshMist with { A = 0.55f });
+        var bc = vBase + new Vector2(0f, -182f);
+        Toon.Poly(this, [bc + new Vector2(-20f, -4f), bc + new Vector2(-19f, -26f), bc + new Vector2(-6f, -14f)], Palette.CatPurple, 2.2f);
+        Toon.Poly(this, [bc + new Vector2(20f, -4f), bc + new Vector2(19f, -26f), bc + new Vector2(6f, -14f)], Palette.CatPurple, 2.2f);
+        Toon.ShadedEllipse(this, bc, new Vector2(24f, 20f), Palette.CatPurple, 2.4f, shade: 0.25f);
+        DrawCircle(bc + new Vector2(-8f, -3f), 5.2f, Palette.White);
+        DrawCircle(bc + new Vector2(8f, -3f), 5.2f, Palette.White);
+        DrawCircle(bc + new Vector2(-8f, -3f), 2.1f, Palette.Ink);
+        DrawCircle(bc + new Vector2(8f, -3f), 2.1f, Palette.Ink);
+        Toon.Text(this, new Vector2(hC.X, h * 0.785f), "2. L'ENFER DU VOLCAN", 22, Palette.LavaCore, 5, HorizontalAlignment.Center, 380f);
 
-        // 4. Bomb-Cat Factory (center).
-        var fx = w * 0.46f;
-        var fy = h * 0.40f;
-        Toon.Rect(this, new Rect2(fx, fy, 170f, 108f), new Color("9e4b3c"), 3.0f);
-        Toon.Rect(this, new Rect2(fx + 26f, fy - 48f, 24f, 48f), Palette.Metal.Darkened(0.2f), 2.4f);
-        Toon.Rect(this, new Rect2(fx + 74f, fy - 62f, 26f, 62f), Palette.Metal.Darkened(0.2f), 2.4f);
-        DrawLine(new Vector2(fx + 20f, fy + 26f), new Vector2(fx + 145f, fy + 76f), Palette.LaserRed, 3.5f, true);
-        DrawLine(new Vector2(fx + 145f, fy + 26f), new Vector2(fx + 20f, fy + 76f), Palette.LaserRed, 3.5f, true);
-        Toon.Text(this, new Vector2(fx + 85f, fy + 132f), "USINE DE CHATS-BOMBES", 20, Palette.White, 5, HorizontalAlignment.Center, 360f);
+        // 3. Optional 3rd world — À venir (right misty island).
+        var nC = new Vector2(w * 0.82f, h * 0.58f);
+        this.SpanColoredPolygon(Toon.EllipsePoints(stackalloc Vector2[22], nC + new Vector2(0f, 18f), new Vector2(w * 0.125f, h * 0.125f)), new Color("363547"));
+        this.SpanColoredPolygon(Toon.EllipsePoints(stackalloc Vector2[22], nC, new Vector2(w * 0.115f, h * 0.105f)), new Color("4d4a61"));
+        DrawMapCloud(nC + new Vector2(-w * 0.06f, -52f), 0.72f, new Color("cfc8dc") with { A = 0.28f });
+        DrawMapCloud(nC + new Vector2(w * 0.05f, -38f), 0.65f, new Color("cfc8dc") with { A = 0.24f });
+        Toon.Text(this, nC + new Vector2(0f, -68f), "?", 74, Palette.White with { A = 0.36f }, 8, HorizontalAlignment.Center, 120f);
+        Toon.Text(this, new Vector2(nC.X, h * 0.785f), "3. BIENTÔT…", 22, Palette.Metal, 5, HorizontalAlignment.Center, 320f);
+    }
 
-        // 5. Volcano / Hell (right).
-        var vx = w * 0.83f;
-        var vy = h * 0.46f;
-        this.SpanColoredPolygon(Toon.EllipsePoints(stackalloc Vector2[20], new Vector2(w * 0.85f, h * 0.58f), new Vector2(w * 0.24f, h * 0.34f)), Palette.HellRockDark);
-        this.SpanColoredPolygon([new(vx - 190f, vy + 180f), new(vx - 54f, vy - 180f), new(vx + 54f, vy - 180f), new(vx + 190f, vy + 180f)], Palette.HellRock);
-        Toon.Closed(this, [new(vx - 190f, vy + 180f), new(vx - 54f, vy - 180f), new(vx + 54f, vy - 180f), new(vx + 190f, vy + 180f)], Palette.Ink, 3.2f);
-        // Lava crater + glowing flow.
-        this.SpanColoredPolygon([new(vx - 46f, vy - 180f), new(vx + 46f, vy - 180f), new(vx + 18f, vy - 130f), new(vx - 18f, vy - 130f)], Palette.LavaSurface);
-        this.SpanPolyline([new(vx - 10f, vy - 150f), new(vx - 42f, vy - 30f), new(vx - 26f, vy + 120f)], Palette.LavaSurface, 12f, true);
-        Toon.Glow(this, new Vector2(vx, vy - 180f), 110f, Palette.LavaSurface with { A = 0.45f });
-        Toon.Text(this, new Vector2(vx, h * 0.20f), "L'ENFER DU VOLCAN", 24, Palette.LavaCore, 6, HorizontalAlignment.Center, 360f);
+    private void DrawMapCloud(Vector2 c, float scale, Color col)
+    {
+        DrawCircle(c + new Vector2(-28f * scale, 4f * scale), 22f * scale, col);
+        DrawCircle(c + new Vector2(0f, -6f * scale), 30f * scale, col);
+        DrawCircle(c + new Vector2(30f * scale, 4f * scale), 21f * scale, col);
     }
 
     private void DrawPaths(Vector2 size)
@@ -187,25 +204,18 @@ public partial class WorldMapNode : Control
         {
             var a = NodePos(size, nodes[i]);
             var b = NodePos(size, nodes[i + 1]);
-            DrawDashed(a, b, Palette.White with { A = 0.85f });
+            bool unlocked = nodes[i + 1].IsPlayable && _progress.IsUnlocked(nodes[i + 1].Id);
+            var col = unlocked ? Palette.Gold : nodes[i + 1].IsPlayable ? Palette.Smoke : Palette.White with { A = 0.38f };
+            DrawDashedCurve(a, b, i == 0 ? -42f : 34f, col);
         }
-
-        // Direct unlock arc from 1-1 to 2-1 so the progression link is unmistakable!
-        var n1 = LevelCatalog.FindNode(LevelCatalog.SwampId);
-        var n2 = LevelCatalog.FindNode(LevelCatalog.HellId);
-        if (n1 is { } s && n2 is { } e)
-            DrawDashed(NodePos(size, s), NodePos(size, e), _progress.IsUnlocked(LevelCatalog.HellId) ? Palette.Gold : Palette.Smoke);
     }
 
-    private void DrawDashed(Vector2 a, Vector2 b, Color col)
+    private void DrawDashedCurve(Vector2 a, Vector2 b, float arcHeight, Color col)
     {
-        int steps = Math.Max(4, (int)(a.DistanceTo(b) / 28f));
-        for (int i = 0; i < steps; i += 2)
-        {
-            var p0 = a.Lerp(b, i / (float)steps);
-            var p1 = a.Lerp(b, MathF.Min(1f, (i + 1) / (float)steps));
-            DrawLine(p0, p1, col, 5f, true);
-        }
+        var mid = a.Lerp(b, 0.5f) + new Vector2(0f, arcHeight);
+        var curve = Toon.Quadratic(stackalloc Vector2[25], new System.Numerics.Vector2(a.X, a.Y), new System.Numerics.Vector2(mid.X, mid.Y), new System.Numerics.Vector2(b.X, b.Y));
+        for (int i = 0; i < curve.Length - 1; i += 2)
+            DrawLine(curve[i], curve[i + 1], col, 6f, true);
     }
 
     private void DrawNodes(Vector2 size)
@@ -218,29 +228,33 @@ public partial class WorldMapNode : Control
             bool unlocked = _progress.IsUnlocked(n.Id);
             bool done = n.IsPlayable && _progress.GetRecord(n.Id).Completed;
 
-            float pulse = sel ? 1.16f + 0.08f * MathF.Sin(_time * 8f) : 1f;
-            if (sel) Toon.Glow(this, p, 64f, (unlocked ? Palette.Gold : Palette.TntRed) with { A = 0.45f });
+            float pulse = sel ? 1.15f + 0.08f * MathF.Sin(_time * 8f) : 1f;
+            if (sel) Toon.Glow(this, p, 72f, (unlocked ? Palette.Gold : Palette.TntRed) with { A = 0.45f });
 
             DrawSetTransform(p, 0f, new Vector2(pulse, pulse));
             var disc = !n.IsPlayable ? Palette.Smoke : done ? Palette.Gold : unlocked ? Palette.Spark : new Color("5c5557");
-            Toon.ShadedEllipse(this, Vector2.Zero, new Vector2(36f, 22f), disc, 3.0f, shade: 0.22f);
+            Toon.ShadedEllipse(this, Vector2.Zero, new Vector2(42f, 25f), disc, 3.2f, shade: 0.22f);
 
             if (n.IsPlayable && unlocked)
             {
-                // Flag on unlocked / completed nodes.
-                Toon.Stroke(this, new Vector2(0f, -6f), new Vector2(0f, -58f), 5f, Palette.WoodDark, 2.2f);
+                Toon.Stroke(this, new Vector2(0f, -6f), new Vector2(0f, -62f), 5.5f, Palette.WoodDark, 2.2f);
                 var fCol = done ? Palette.Gold : Palette.TntRed;
-                Toon.Poly(this, [new(2f, -58f), new(36f, -46f), new(2f, -34f)], fCol, 2.2f);
+                Toon.Poly(this, [new(2f, -62f), new(40f, -49f), new(2f, -36f)], fCol, 2.2f);
+            }
+            else if (!n.IsPlayable)
+            {
+                Toon.Text(this, new Vector2(0f, 8f), "?", 28, Palette.White, 5, HorizontalAlignment.Center, 60f);
             }
             else
             {
-                // Padlock on locked or coming-soon milestones.
-                Toon.Rect(this, new Rect2(-12f, -24f, 24f, 20f), Palette.Metal, 2.2f);
-                DrawArc(new Vector2(0f, -24f), 8f, Mathf.Pi, Mathf.Tau, 10, Palette.Ink, 3.2f, true);
+                Toon.Rect(this, new Rect2(-12f, -25f, 24f, 20f), Palette.Metal, 2.2f);
+                DrawArc(new Vector2(0f, -25f), 8f, Mathf.Pi, Mathf.Tau, 10, Palette.Ink, 3.2f, true);
             }
 
             DrawSetTransform(Vector2.Zero, 0f, Vector2.One);
-            Toon.Text(this, p + new Vector2(0f, 44f), n.Id, 24, n.HasBoss ? Palette.LavaCore : Palette.White, 6, HorizontalAlignment.Center, 120f);
+            Toon.Text(this, p + new Vector2(0f, 48f), n.Id, 26, n.HasBoss ? Palette.LavaCore : Palette.White, 6, HorizontalAlignment.Center, 120f);
+            if (n.HasBoss)
+                Toon.Text(this, p + new Vector2(0f, 74f), "BOSS", 16, Palette.Gold, 4, HorizontalAlignment.Center, 100f);
         }
     }
 

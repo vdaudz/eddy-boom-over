@@ -100,6 +100,8 @@ public class WorldMapTests
     [Fact]
     public void WM05_Navigator_moves_and_guards_locked_or_coming_soon_nodes()
     {
+        Assert.Equal(["1-1", "2-1", "3-1"], LevelCatalog.MapNodes.Select(n => n.Id).ToArray());
+
         var progress = new WorldProgress();
         var nav = new WorldMapNavigator();
 
@@ -111,13 +113,9 @@ public class WorldMapTests
         nav.Move(-1);
         Assert.Equal(0, nav.SelectedIndex);
 
-        // Coming soon milestone cannot be launched.
-        Assert.True(nav.SelectById("1-2"));
-        Assert.Equal(MapSelectResult.ComingSoon, nav.TryActivate(progress, out id));
-        Assert.Null(id);
-
-        // Locked 2-1 cannot be launched before completing 1-1.
-        Assert.True(nav.SelectById("2-1"));
+        // Moving right goes directly to locked 2-1.
+        nav.Move(1);
+        Assert.Equal("2-1", nav.SelectedNode.Id);
         Assert.Equal(MapSelectResult.Locked, nav.TryActivate(progress, out id));
         Assert.Null(id);
 
@@ -125,6 +123,12 @@ public class WorldMapTests
         progress.RecordCompletion("1-1", new Tally(1, 1, 1), 10f);
         Assert.Equal(MapSelectResult.EnterLevel, nav.TryActivate(progress, out id));
         Assert.Equal("2-1", id);
+
+        // Moving right goes to optional coming-soon 3-1.
+        nav.Move(1);
+        Assert.Equal("3-1", nav.SelectedNode.Id);
+        Assert.Equal(MapSelectResult.ComingSoon, nav.TryActivate(progress, out id));
+        Assert.Null(id);
 
         // Moving right past the last node stays clamped.
         nav.Move(99);
