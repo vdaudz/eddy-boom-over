@@ -19,6 +19,7 @@ namespace EddyBoomOver.Game.Dev;
 ///   --fxshots=DIR         close-ups of characters and effects, frame by frame (spec 007)
 ///   --magicshots=DIR      magic items and, with --level=P-1, the beach level (specs 012 to 014)
 ///   --demo                scripted run through the level (use with --write-movie)
+///   --magicreel           1-1 detour, then every main magic effect, forced (use with --write-movie)
 ///   --perfbench[=FILE]    demo run while sampling real frame time, slow motion, CPU and allocations (spec 011)
 ///   --perfdiag            standing still, hides one layer at a time and reports frame time, GPU and draw calls (PF-16)
 /// </summary>
@@ -49,6 +50,7 @@ public partial class DevDirector : Node
         else if (args.FirstOrDefault(a => a.StartsWith("--fxshots=")) is { } fxs) world.AddChild(new DevDirector(world, "fxshots", fxs.Split('=', 2)[1]));
         else if (args.FirstOrDefault(a => a.StartsWith("--magicshots=")) is { } ms) world.AddChild(new DevDirector(world, "magicshots", ms.Split('=', 2)[1]));
         else if (args.Contains("--demo")) world.AddChild(new DevDirector(world, "demo", ""));
+        else if (args.Contains("--magicreel")) world.AddChild(new DevDirector(world, "magicreel", ""));
         else if (args.Contains("--perfdiag")) world.AddChild(new DevDirector(world, "perfdiag", ""));
         else if (args.FirstOrDefault(a => a.StartsWith("--perfbench")) is { } pb)
             world.AddChild(new DevDirector(world, "perfbench", pb.Contains('=') ? pb.Split('=', 2)[1] : ""));
@@ -77,6 +79,7 @@ public partial class DevDirector : Node
                 case "screenshots": await Screenshots(_arg); break;
                 case "fxshots": await FxShots(_arg); break;
                 case "demo": await Demo(); break;
+                case "magicreel": await MagicReel(); GetTree().Quit(); break;
                 case "perfbench": await PerfBench(_arg); break;
                 case "perfdiag": await PerfDiag(); break;
             }
@@ -605,6 +608,11 @@ public partial class DevDirector : Node
 
     private async Task DemoRoute()
     {
+        if (_w.Layout.Theme == Core.Level.LevelTheme.Beach)
+        {
+            await BeachDemoRoute();
+            return;
+        }
 
         // 1. Meadow: kittens + pliers, defuse the first Chat-Bombe.
         await HoldUntil(Move(1f), () => CatDist(0) < 260f || P.Feet.X > 1000f, 4f);
