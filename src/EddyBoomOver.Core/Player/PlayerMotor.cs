@@ -174,7 +174,7 @@ public sealed class PlayerMotor
         IsClimbing = false;
         _coyote = 0f;
         _buffer = 0f;
-        _jumpCut = false;
+        _jumpCut = true;
         if (resetAirJumps) AirJumpsUsed = 0;
         Velocity = velocity;
     }

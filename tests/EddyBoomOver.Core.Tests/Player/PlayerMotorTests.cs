@@ -238,5 +238,9 @@ public class PlayerMotorTests
         Assert.Equal(200f, m.Velocity.X);
         Assert.Equal(-1380f, m.Velocity.Y);
         Assert.Equal(0, m.AirJumpsUsed);
+
+        // External impulses must not be halved by variable jump cut when Jump is not held.
+        m.Step(PlayerInput.None, Air, Dt);
+        Assert.True(m.Velocity.Y < -1300f, $"impulse was cut: {m.Velocity.Y}");
     }
 }
