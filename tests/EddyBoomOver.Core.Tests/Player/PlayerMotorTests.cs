@@ -221,4 +221,22 @@ public class PlayerMotorTests
         Assert.True(t.MaxReachHeight >= 300f, $"reach {t.MaxReachHeight}");
         Assert.True(t.JumpApexHeight >= 180f, $"single jump {t.JumpApexHeight}");
     }
+
+    [Fact]
+    public void HL05_ApplyImpulse_launches_player_and_optionally_resets_air_jumps()
+    {
+        var m = new PlayerMotor();
+        var rope = new MotorContext(OnFloor: false, CanClimb: true);
+        m.Step(new PlayerInput(MoveY: -1f), rope, Dt);
+        Assert.True(m.IsClimbing);
+
+        m.Step(JumpTap, Air, Dt);
+        m.Step(JumpTap, Air, Dt);
+        m.ApplyImpulse(new Vector2(200f, -1380f), resetAirJumps: true);
+
+        Assert.False(m.IsClimbing);
+        Assert.Equal(200f, m.Velocity.X);
+        Assert.Equal(-1380f, m.Velocity.Y);
+        Assert.Equal(0, m.AirJumpsUsed);
+    }
 }

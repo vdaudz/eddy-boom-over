@@ -133,4 +133,30 @@ public static class Palette
     public static readonly Color LeafSun = new("7c984c");
     public static readonly Color LeafMid = new("55733b");
     public static readonly Color LeafDeep = new("354c29");
+
+    // --- Spec 012/013/014: Hell theme, BuffCat abs & Supreme Boss Cat ---
+    public static readonly Color HellSkyTop = new("2b0f1b");
+    public static readonly Color HellSkyMid = new("6b1e1a");
+    public static readonly Color HellSkyHorizon = new("e05d22");
+    public static readonly Color HellRock = new("4f3636");
+    public static readonly Color HellRockDark = new("2c1b1d");
+    public static readonly Color HellRockLight = new("734e47");
+    public static readonly Color HellWalkwayTop = new("875341");
+    public static readonly Color HellWalkwayMid = new("63382c");
+    public static readonly Color HellWalkwayShadow = new("3d1e1b");
+    public static readonly Color LavaCore = new("fff4a8");
+    public static readonly Color LavaSurface = new("ff9b1a");
+    public static readonly Color LavaMid = new("e64212");
+    public static readonly Color LavaDeep = new("7d1208");
+    public static readonly Color EmberGlow = new("ffbe3d");
+    public static readonly Color AshMist = new("57322d");
+    public static readonly Color BuffFur = new("d96b2b");
+    public static readonly Color BuffFurDark = new("9e4216");
+    public static readonly Color BuffFurLight = new("f29a57");
+    public static readonly Color BuffAbsHighlight = new("ffd1a3");
+    public static readonly Color BuffBelt = new("f0c430");
+    public static readonly Color LaserRed = new("ff2436");
+    public static readonly Color LaserCore = new("fff0f0");
+    public static readonly Color DefuseGreen = new("39d353");
+    public static readonly Color DefuseGreenBright = new("8aff80");
 }

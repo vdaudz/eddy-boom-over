@@ -32,5 +32,8 @@ Chaque feature du jeu naît d'une **spec** avant d'avoir du code. Le cycle :
 | 009 | [Retouche artistique des personnages](009-character-art/spec.md) | CA | ✅ démo |
 | 010 | [Rendu BD peint, profondeur 2.5D & personnages](010-painterly-render/spec.md) | PR | ✅ démo |
 | 011 | [Performance : 60 fps fluides](011-performance/spec.md) | PF | ✅ démo |
+| 012 | [Carte de progression](012-world-map/spec.md) | WM | 🚧 en cours |
+| 013 | [Ennemi Chat-Baraqué (abdos)](013-buff-cat/spec.md) | BC | 🚧 en cours |
+| 014 | [Niveau 2 « Enfer » & Boss Chat-Bombe Suprême](014-hell-level-boss/spec.md) | HL | 🚧 en cours |
 
-Prochaines specs suggérées : 012 audio/SFX, 013 carte du monde, 014 boss Gueule-Plante.
+Prochaines specs suggérées : 015 audio/SFX, 016 boss Gueule-Plante (1-B).

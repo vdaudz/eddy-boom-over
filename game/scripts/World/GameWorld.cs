@@ -24,6 +24,8 @@ namespace EddyBoomOver.Game.World;
 /// </summary>
 public partial class GameWorld : Node2D
 {
+    private readonly GameApp? _app;
+    private readonly string _levelId = LevelCatalog.SwampId;
     private LevelNodes _n = null!;
     private Camera2D _camera = null!;
     private FxSystem _fx = null!;
@@ -31,7 +33,17 @@ public partial class GameWorld : Node2D
     private readonly HitStop _hitStop = new();
     private readonly HoldCombo _quitCombo = new(1.0f);
     private int _gagSeed;
+    private int _nextMinionId = 500;
+    private readonly List<BombCatNode> _minions = new();
     private readonly RandomNumberGenerator _rng = new();
+
+    public GameWorld() { }
+
+    public GameWorld(string levelId, GameApp? app = null)
+    {
+        _levelId = levelId;
+        _app = app;
+    }
 
     public LevelLayout Layout { get; private set; } = null!;
     public PlayerNode Player { get; private set; } = null!;
@@ -40,12 +52,30 @@ public partial class GameWorld : Node2D
     public LevelProgress Progress { get; private set; } = null!;
     public CameraFollow CameraLogic { get; private set; } = null!;
     public LevelNodes Nodes => _n;
+    public SupremeBossCatNode? Boss => _n.Boss;
     public bool IsComplete { get; private set; }
+    public bool UnlockedNextLevel { get; private set; }
     public float CompleteFor { get; private set; }
     public float CompletionTime { get; private set; }
     public float ElapsedTime { get; private set; }
     public string? CurrentGag { get; private set; }
     public float QuitProgress => _quitCombo.Progress;
+
+    public void RestartLevel()
+    {
+        if (_app is not null) _app.LaunchLevel(_levelId);
+        else
+        {
+            GetTree().Paused = false;
+            GetTree().ReloadCurrentScene();
+        }
+    }
+
+    public void ReturnToMap()
+    {
+        if (_app is not null) _app.ShowMap();
+        else RestartLevel();
+    }
 
     /// <summary>PF-11: 120 Hz physics on PC, 60 Hz on the Pi, with the same ~66 ms catch-up budget.</summary>
     public override void _EnterTree()
@@ -59,9 +89,9 @@ public partial class GameWorld : Node2D
     {
         ProcessMode = ProcessModeEnum.Pausable;
         _rng.Randomize();
-        Layout = SwampSlice.Create();
+        Layout = LevelCatalog.CreateLayout(_levelId);
 
-        AddChild(new BackgroundNode { Name = "Background" });
+        AddChild(new BackgroundNode(Layout.Theme) { Name = "Background" });
         _n = LevelBuilder.Build(this, Layout);
 
         Player = new PlayerNode { Position = Layout.PlayerSpawn.ToGodot() };
@@ -84,7 +114,7 @@ public partial class GameWorld : Node2D
         CameraLogic.Snap(Player.Center, 1);
         _camera.Position = CameraLogic.Position.ToGodot();
 
-        AddChild(new SwampAtmosphereLayer());
+        AddChild(new SwampAtmosphereLayer(Layout.Theme));
         AddChild(new Hud(this));
         AddChild(new GameFlow(this));
         DevDirector.AttachIfRequested(this);
@@ -113,7 +143,7 @@ public partial class GameWorld : Node2D
                 RespawnPlayer();
                 break;
             case LifeEvent.GameOver:
-                GetTree().ReloadCurrentScene();
+                RestartLevel();
                 return;
         }
 
@@ -127,16 +157,35 @@ public partial class GameWorld : Node2D
                 Comic(cat.GlobalPosition + new Vector2(0f, -110f), "MIAOU ?!", Palette.Spark, 36);
         }
 
+        foreach (var bc in _n.BuffCats)
+        {
+            if (bc.Tick(dt, feet, alive) == BuffCatEvent.FlexStarted)
+                Comic(bc.GlobalPosition + new Vector2(0f, -165f), "FLEX !", Palette.Gold, 38);
+        }
+
+        foreach (var sp in _n.SpringPads) sp.Tick(dt);
         foreach (var c in _n.Chompers) c.Tick(dt);
         foreach (var o in _n.Octopuses) o.Tick(dt);
         foreach (var t in _n.Tnts) t.Tick(dt);
+
+        if (_n.Boss is { } boss)
+        {
+            int activeMinions = _minions.Count(m => m.Model.IsArmed);
+            var bRes = boss.Tick(dt, feet, alive, activeMinions);
+            if (bRes.WokeUp)
+                Comic(boss.GlobalPosition + new Vector2(0f, -380f), "ROAAAR !", Palette.LaserRed, 56);
+            if (bRes.SpawnBombCat) SpawnBossMinion(boss);
+            if (bRes.CountdownExpired && alive) Kill(DeathCause.Explosion);
+        }
 
         Player.Tick(dt, CanClimb(Player.Center));
 
         if (alive)
         {
+            HandleSpringPads();
             HandleSwing();
             HandleDefuse();
+            HandleBossButton();
             HandleHazards();
             HandlePickups();
             HandleCheckpoints();
@@ -152,6 +201,65 @@ public partial class GameWorld : Node2D
     }
 
     // ---------------------------------------------------------------- player actions
+
+    private void SpawnBossMinion(SupremeBossCatNode boss)
+    {
+        var a = boss.Model.Arena;
+        var def = new BombCatDef(new NVec(a.MinionSpawnX, a.BossFeet.Y), a.MinionPatrolMinX, a.MinionPatrolMaxX);
+        var minion = BombCatNode.Create(_nextMinionId++, def);
+        _n.Cats.Add(minion);
+        _minions.Add(minion);
+        GetNode<Node2D>("Level").AddChild(minion);
+        Comic(minion.Position + new Vector2(0f, -100f), "POP !", Palette.CatLavenderLight, 34);
+    }
+
+    private void ClearBossMinions()
+    {
+        foreach (var m in _minions)
+        {
+            _n.Cats.Remove(m);
+            m.QueueFree();
+        }
+        _minions.Clear();
+    }
+
+    private void HandleSpringPads()
+    {
+        var feet = Player.Feet;
+        foreach (var sp in _n.SpringPads)
+        {
+            if (sp.ReadyToBounce && Player.Velocity.Y >= -40f && sp.Def.TriggerBounds.Overlaps(Player.Hurtbox))
+            {
+                sp.TriggerBounce();
+                Player.Bounce(sp.Def.BounceVelocity);
+                Comic(sp.Position + new Vector2(0f, -110f), "BOING !", Palette.Spark, 44);
+                _fx.Dust(sp.Position, 6);
+                Shake(0.25f, 0.02f);
+            }
+        }
+    }
+
+    private void HandleBossButton()
+    {
+        if (_n.Boss is not { } boss || !boss.Model.IsButtonArmed) return;
+        if (!boss.Model.DefuseButtonBounds.Overlaps(Player.Hurtbox)) return;
+        if (!boss.Model.PressDefuseButton()) return;
+
+        boss.TriggerHitFlash();
+        _fx.Sparkle(boss.Model.Arena.DefuseButtonFeet.ToGodot() + new Vector2(0f, -40f), Palette.DefuseGreenBright, 12);
+        Shake(0.75f, 0.09f);
+        if (boss.Model.State == BossState.Defeated)
+        {
+            Comic(boss.GlobalPosition + new Vector2(0f, -360f), "DÉSAMORCÉ !!", Palette.Gold, 66);
+            _fx.Explosion(boss.GlobalPosition + new Vector2(0f, -160f), 320f, Palette.CatPurple);
+            _fx.Confetti(boss.GlobalPosition + new Vector2(-120f, -240f), 45);
+            ClearBossMinions();
+        }
+        else
+        {
+            Comic(boss.GlobalPosition + new Vector2(0f, -340f), "ZAP ! -1 PV !", Palette.DefuseGreenBright, 52);
+        }
+    }
 
     private void HandleSwing()
     {
@@ -179,6 +287,21 @@ public partial class GameWorld : Node2D
                 _fx.Impact(tnt.GlobalPosition + new Vector2(-Player.Facing * 26f, -40f), new Vector2(-Player.Facing, -0.6f), Palette.Crate, 0.8f);
                 _fx.Dust(tnt.GlobalPosition, 5);
                 Shake(0.3f, 0.05f);
+            }
+        }
+
+        foreach (var bc in _n.BuffCats)
+        {
+            var m = bc.Model;
+            if (m.IsAlive && box.Overlaps(m.Bounds) && swing.RegisterHit(300 + bc.Id))
+            {
+                if (m.OnBatHit(Player.Facing) == BuffCatEvent.BatClanged)
+                {
+                    Player.ApplyKnockback(-Player.Facing * 340f, -200f);
+                    Comic(bc.GlobalPosition + new Vector2(0f, -155f), "CLANG ! ABDOS !", Palette.Gold, 44);
+                    _fx.Impact(bc.GlobalPosition + new Vector2(-Player.Facing * 28f, -66f), new Vector2(-Player.Facing, -0.4f), Palette.Metal, 1.0f);
+                    Shake(0.38f, 0.05f);
+                }
             }
         }
 
@@ -225,14 +348,50 @@ public partial class GameWorld : Node2D
                 cat.Model.Explode(); // the blast does the killing
         }
 
+        foreach (var bc in _n.BuffCats)
+        {
+            var m = bc.Model;
+            if (!m.IsAlive) continue;
+            if (Player.Velocity.Y > 0f && hurt.Overlaps(m.HeadBounceZone) && feet.Y <= m.Bounds.Top + 42f)
+            {
+                if (m.OnStomped() == BuffCatEvent.Stomped)
+                {
+                    Player.Bounce(m.Tuning.StompBounceVelocity);
+                    Comic(bc.GlobalPosition + new Vector2(0f, -160f), "BOING !", Palette.Spark, 44);
+                    _fx.Impact(bc.GlobalPosition + new Vector2(0f, -124f), new Vector2(0f, -1f), Palette.BuffAbsHighlight, 0.8f);
+                    Shake(0.3f, 0.04f);
+                }
+            }
+            else if (m.IsLethal && hurt.Overlaps(m.Bounds))
+            {
+                Kill(DeathCause.BuffCat);
+            }
+            else if (m.IsBlocking && hurt.Overlaps(m.Bounds) && m.ConsumeShove())
+            {
+                float dir = feet.X >= m.Position.X ? 1f : -1f;
+                Player.ApplyKnockback(dir * m.Tuning.ShoveSpeedX, m.Tuning.ShoveSpeedY);
+                Comic(bc.GlobalPosition + new Vector2(0f, -145f), "OOF !", Palette.BuffFurLight, 38);
+                Shake(0.25f, 0.03f);
+            }
+        }
+
+        if (_n.Boss is { } boss && boss.Model.State == BossState.Active && boss.Model.LaserPhase == BossLaserPhase.Firing)
+        {
+            foreach (var beam in boss.Model.ActiveLasers)
+            {
+                if (beam.Hits(hurt)) Kill(DeathCause.Laser);
+            }
+        }
+
         foreach (var ch in _n.Chompers)
             if (ch.Model.IsLethal && hurt.Overlaps(ch.Model.BiteZone)) Kill(DeathCause.Chomped);
 
         foreach (var o in _n.Octopuses)
             if (o.Model.IsLethal && hurt.Overlaps(o.Model.GrabZone)) Kill(DeathCause.Octopus);
 
+        var pitDeath = Layout.Theme == LevelTheme.Hell ? DeathCause.Lava : DeathCause.Toxic;
         foreach (var pit in Layout.ToxicPits)
-            if (pit.Rect.ContainsX(feet.X) && feet.Y > pit.SurfaceY + 12f) Kill(DeathCause.Toxic);
+            if (pit.Rect.ContainsX(feet.X) && feet.Y > pit.SurfaceY + 12f) Kill(pitDeath);
 
         if (feet.Y > Layout.KillY) Kill(DeathCause.Fall);
     }
@@ -279,10 +438,12 @@ public partial class GameWorld : Node2D
 
     private void HandleExit()
     {
+        if (_n.Boss is { } boss && boss.Model.IsExitLocked) return;
         if (Player.Feet.DistanceTo(Layout.Exit) > 100f) return;
         IsComplete = true;
         CompletionTime = ElapsedTime;
         Player.IsLocked = true;
+        UnlockedNextLevel = _app?.RecordLevelComplete(_levelId, Tally, CompletionTime) ?? false;
         Comic(_n.Exit.Position + new Vector2(0f, -240f), "YOUPI !", Palette.Gold, 60);
         _fx.Confetti(_n.Exit.Position + new Vector2(-70f, -60f), 40);
         _fx.Confetti(_n.Exit.Position + new Vector2(70f, -60f), 40);
@@ -299,6 +460,8 @@ public partial class GameWorld : Node2D
             bool impact =
                 _n.Tnts.Any(t => t.Model.State != TntState.Exploded && b.Overlaps(t.Model.Bounds)) ||
                 _n.Chompers.Any(c => c.Model.State != ChomperState.Destroyed && b.Overlaps(c.Model.Bounds.Inflate(20f))) ||
+                _n.BuffCats.Any(bc => bc.Model.IsAlive && b.Overlaps(bc.Model.Bounds.Inflate(14f))) ||
+                (_n.Boss is { } boss && boss.Model.State is BossState.Active or BossState.Vulnerable && b.Overlaps(boss.Model.Bounds.Inflate(20f))) ||
                 _n.Cats.Any(o => o != cat && o.Model.IsDangerousOnContact && b.Overlaps(o.Model.Bounds)) ||
                 cat.Model.Position.Y > Layout.KillY;
             if (impact) cat.Model.NotifyImpact();
@@ -336,21 +499,31 @@ public partial class GameWorld : Node2D
         var at = blast.Center.ToGodot();
         _fx.AddChild(ExplosionFx.Create(at, blast.Radius, word, catFace: debris == Palette.CatPurple));
         _fx.Explosion(at, blast.Radius, debris);
-        // Acid splash when the blast goes off just above a toxic pit.
+        bool hell = Layout.Theme == LevelTheme.Hell;
+        var splash = hell ? Palette.LavaSurface : Palette.Acid;
+        var foam = hell ? Palette.LavaCore : Palette.AcidFoam;
         foreach (var pit in Layout.ToxicPits)
         {
             if (!pit.Rect.ContainsX(at.X) || pit.SurfaceY < at.Y - 40f || pit.SurfaceY - at.Y > blast.Radius * 2f) continue;
-            for (int i = -2; i <= 2; i++) _fx.Drops(new Vector2(at.X + i * blast.Radius * 0.35f, pit.SurfaceY), i % 2 == 0 ? Palette.Acid : Palette.AcidFoam, 5, 1.1f, 0.45f);
-            _fx.Ring(new Vector2(at.X, pit.SurfaceY), 40f, blast.Radius * 1.6f, Palette.AcidFoam with { A = 0.85f }, 9f, 0.5f);
+            for (int i = -2; i <= 2; i++) _fx.Drops(new Vector2(at.X + i * blast.Radius * 0.35f, pit.SurfaceY), i % 2 == 0 ? splash : foam, 5, 1.1f, 0.45f);
+            _fx.Ring(new Vector2(at.X, pit.SurfaceY), 40f, blast.Radius * 1.6f, foam with { A = 0.85f }, 9f, 0.5f);
         }
 
         Shake(0.8f, 0.06f);
         if (!Lives.IsDead && !IsComplete && blast.Hits(Player.Hurtbox)) Kill(DeathCause.Explosion);
         foreach (var cat in _n.Cats) if (cat.Model.IsArmed && blast.Hits(cat.Model.Bounds)) cat.Model.Explode();
         foreach (var tnt in _n.Tnts) if (blast.Hits(tnt.Model.Bounds)) tnt.Model.CatchBlast();
+        foreach (var bc in _n.BuffCats)
+            if (blast.Hits(bc.Model.Bounds) && bc.Model.DefeatByBlast())
+                Comic(bc.GlobalPosition + new Vector2(0f, -155f), "ADIOS ABDOS !", Palette.Spark, 44);
         foreach (var ch in _n.Chompers)
             if (blast.Hits(ch.Model.Bounds) && ch.Model.Destroy())
                 Comic(ch.GlobalPosition + new Vector2(0f, -120f), "GRILLÉE !", Palette.Spark, 40);
+        if (_n.Boss is { } boss && blast.Hits(boss.Model.Bounds) && boss.Model.OnBombHit())
+        {
+            boss.TriggerHitFlash();
+            Comic(boss.GlobalPosition + new Vector2(0f, -350f), "ÉTOURDI ! DEFUSE !", Palette.DefuseGreenBright, 50);
+        }
     }
 
     // ---------------------------------------------------------------- death & respawn
@@ -368,12 +541,25 @@ public partial class GameWorld : Node2D
                 _fx.Drops(at, Palette.AcidFoam, 6, 0.7f);
                 _fx.Ring(at, 20f, 110f, Palette.AcidFoam, 8f, 0.35f);
                 break;
+            case DeathCause.Lava:
+                _fx.Drops(at, Palette.LavaSurface, 18, 1.1f);
+                _fx.Drops(at, Palette.LavaCore, 8, 0.8f);
+                _fx.Ring(at, 22f, 120f, Palette.LavaCore, 9f, 0.35f);
+                break;
+            case DeathCause.BuffCat:
+                _fx.Impact(at + new Vector2(0f, -60f), new Vector2(-Player.Facing, -0.5f), Palette.BuffAbsHighlight, 1.2f);
+                _fx.Dust(at, 10);
+                break;
+            case DeathCause.Laser:
+                _fx.Impact(at + new Vector2(0f, -52f), new Vector2(-1f, -0.3f), Palette.LaserRed, 1.1f);
+                _fx.Smoke(at + new Vector2(0f, -50f), 8);
+                break;
             case DeathCause.Chomped:
                 _fx.Impact(at + new Vector2(0f, -50f), new Vector2(0f, -1f), Palette.Plant, 1.2f);
                 _fx.Dust(at, 8);
                 break;
             case DeathCause.Octopus:
-                _fx.Drops(at + new Vector2(0f, 20f), Palette.Acid, 12, 0.9f);
+                _fx.Drops(at + new Vector2(0f, 20f), Layout.Theme == LevelTheme.Hell ? Palette.LavaSurface : Palette.Acid, 12, 0.9f);
                 _fx.Impact(at + new Vector2(0f, -50f), new Vector2(0f, -1f), Palette.Octopus, 1f);
                 break;
         }
@@ -385,6 +571,12 @@ public partial class GameWorld : Node2D
     private void RespawnPlayer()
     {
         foreach (var cat in _n.Cats) cat.ResetToSpawn();
+        foreach (var bc in _n.BuffCats) bc.ResetToSpawn();
+        if (_n.Boss is { } boss && boss.Model.State != BossState.Defeated)
+        {
+            ClearBossMinions();
+            boss.ResetBoss();
+        }
         Player.Respawn(Lives.RespawnPoint.ToGodot());
         CurrentGag = null;
         CameraLogic.Snap(Player.Center, Player.Facing);

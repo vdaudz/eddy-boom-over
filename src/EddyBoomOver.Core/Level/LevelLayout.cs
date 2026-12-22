@@ -42,7 +42,16 @@ public enum ClimbableKind { Ladder, Rope }
 
 public readonly record struct ClimbableDef(Aabb Rect, ClimbableKind Kind);
 
+public enum LevelTheme { Swamp, Hell }
+
 public readonly record struct BombCatDef(Vector2 Feet, float PatrolMinX, float PatrolMaxX);
+
+public readonly record struct BuffCatDef(Vector2 Feet, float PatrolMinX, float PatrolMaxX);
+
+public readonly record struct SpringPadDef(Vector2 Feet, float BounceVelocity = 1380f)
+{
+    public Aabb TriggerBounds => Aabb.FromFeet(Feet, new Vector2(88f, 52f));
+}
 
 public readonly record struct ChomperDef(Vector2 Feet, int Facing, float PhaseOffset);
 
@@ -59,6 +68,7 @@ public sealed class LevelLayout
 {
     public required string Id { get; init; }
     public required string Name { get; init; }
+    public LevelTheme Theme { get; init; } = LevelTheme.Swamp;
     public required Aabb Bounds { get; init; }
     public required Vector2 PlayerSpawn { get; init; }
     public required Vector2 Exit { get; init; }
@@ -67,11 +77,14 @@ public sealed class LevelLayout
     public List<ToxicPitDef> ToxicPits { get; } = new();
     public List<ClimbableDef> Climbables { get; } = new();
     public List<BombCatDef> BombCats { get; } = new();
+    public List<BuffCatDef> BuffCats { get; } = new();
+    public List<SpringPadDef> SpringPads { get; } = new();
     public List<ChomperDef> Chompers { get; } = new();
     public List<OctopusDef> Octopuses { get; } = new();
     public List<Vector2> TntCrates { get; } = new();
     public List<CheckpointDef> Checkpoints { get; } = new();
     public List<PickupDef> Pickups { get; } = new();
+    public EddyBoomOver.Core.Enemies.BossArenaDef? BossArena { get; set; }
 
     public float KillY => Bounds.Bottom;
 

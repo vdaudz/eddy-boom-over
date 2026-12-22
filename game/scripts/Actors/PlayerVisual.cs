@@ -691,6 +691,42 @@ public partial class PlayerVisual : Node2D
             }
             case DeathCause.Fall:
                 break;
+            case DeathCause.Lava:
+            {
+                _tint = c => c.Lerp(Palette.LavaSurface, 0.72f);
+                float sink = MathF.Min(t, 0.8f) * 140f;
+                DrawSetTransform(new Vector2(0f, sink), 0.2f * MathF.Sin(t * 16f), new Vector2(f, 1f));
+                DrawBody(false);
+                Toon.DeadEye(this, new Vector2(8f, -84f), 5f);
+                Toon.DeadEye(this, new Vector2(21f, -83f), 4.5f);
+                DrawSetTransform(Vector2.Zero, 0f, Vector2.One);
+                for (int i = 0; i < 6; i++)
+                {
+                    float k = (t * 2.4f + i * 0.17f) % 1f;
+                    Toon.Circle(this, new Vector2(-36f + i * 14f, -k * 130f), 6f + 6f * k, Palette.LavaCore with { A = 1f - k }, 2.2f);
+                }
+                break;
+            }
+            case DeathCause.BuffCat:
+            {
+                float fly = t * 420f;
+                DrawSetTransform(new Vector2(-f * fly, -120f * t + 320f * t * t), -f * t * 14f, new Vector2(f * 1.15f, 0.65f));
+                DrawBody(false);
+                Toon.DeadEye(this, new Vector2(8f, -84f), 5f);
+                DrawSetTransform(Vector2.Zero, 0f, Vector2.One);
+                break;
+            }
+            case DeathCause.Laser:
+            {
+                var charred = new Color("24181a");
+                _tint = c => charred.Lerp(c, 0.12f);
+                DrawSetTransform(new Vector2(0f, 0f), 0f, new Vector2(f, 1f));
+                DrawBody(false);
+                Toon.DeadEye(this, new Vector2(8f, -84f), 5f);
+                DrawLine(new Vector2(-50f, -52f), new Vector2(50f, -52f), Palette.LaserRed with { A = 1f - MathF.Min(1f, t * 1.2f) }, 8f, true);
+                DrawSetTransform(Vector2.Zero, 0f, Vector2.One);
+                break;
+            }
         }
 
         _tint = c => c;

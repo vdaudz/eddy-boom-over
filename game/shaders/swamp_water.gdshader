@@ -2,6 +2,7 @@ shader_type canvas_item;
 
 uniform float caustic_strength : hint_range(0.0, 0.4) = 0.16;
 uniform float flow_speed : hint_range(0.0, 2.0) = 0.45;
+uniform vec3 glow_color = vec3(0.82, 0.98, 0.52);
 
 varying vec2 world_pos;
 
@@ -40,8 +41,8 @@ void fragment() {
     float caustics = smoothstep(0.56, 0.86, (n1 + n2) * 0.5);
     float fine = (vnoise(world_pos * 0.08 + vec2(t * 0.2, 0.0)) - 0.5) * 0.07;
 
-    // Chartreuse-emerald soft caustic glow + gentle aquatic watercolor grain.
-    vec3 glow = vec3(0.82, 0.98, 0.52) * (caustics * caustic_strength * ink_mask);
+    // Soft caustic glow (chartreuse for swamp, amber for lava) + gentle watercolor grain.
+    vec3 glow = glow_color * (caustics * caustic_strength * ink_mask);
     col.rgb += glow + vec3(fine * ink_mask);
 
     COLOR = vec4(clamp(col.rgb, 0.0, 1.0), col.a);

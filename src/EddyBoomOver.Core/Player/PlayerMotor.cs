@@ -168,5 +168,16 @@ public sealed class PlayerMotor
         LastJump = JumpKind.None;
     }
 
+    /// <summary>Applies an external launch impulse (spring pad, stomp bounce, knockback).</summary>
+    public void ApplyImpulse(Vector2 velocity, bool resetAirJumps = false)
+    {
+        IsClimbing = false;
+        _coyote = 0f;
+        _buffer = 0f;
+        _jumpCut = false;
+        if (resetAirJumps) AirJumpsUsed = 0;
+        Velocity = velocity;
+    }
+
     public void ForceFacing(int facing) => Facing = facing >= 0 ? 1 : -1;
 }

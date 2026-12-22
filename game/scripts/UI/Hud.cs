@@ -228,9 +228,12 @@ public partial class Hud : CanvasLayer
             if (age < 3.2f && !_w.IsComplete)
             {
                 float a = Mathf.Clamp(3.2f - age, 0f, 1f);
-                Toon.Text(this, center + new Vector2(0f, -250f), "1-1", 52, Palette.Gold with { A = a }, 9);
+                Toon.Text(this, center + new Vector2(0f, -250f), _w.Layout.Id, 52, Palette.Gold with { A = a }, 9);
                 Toon.Text(this, center + new Vector2(0f, -180f), _levelTitle ??= _w.Layout.Name.ToUpperInvariant(), 72, Palette.White with { A = a }, 12, HorizontalAlignment.Center, 1600f);
             }
+
+            if (_w.Boss is { Model.ShowHudBar: true } boss && !_w.IsComplete)
+                DrawBossBar(size, boss.Model);
 
             if (age < 9f && !_w.IsComplete)
             {
@@ -276,6 +279,27 @@ public partial class Hud : CanvasLayer
             }
         }
 
+        private void DrawBossBar(Vector2 size, EddyBoomOver.Core.Enemies.SupremeBossCat boss)
+        {
+            float cx = size.X / 2f;
+            float w = 680f;
+            var r = new Rect2(cx - w / 2f, 92f, w, 32f);
+            Toon.Text(this, new Vector2(cx, 82f), "BOSS : CHAT-BOMBE SUPRÊME", 26, Palette.White, 6, HorizontalAlignment.Center, 720f);
+            Toon.Rect(this, r, new Color("231c17"), 3.2f);
+            float fillW = (w - 8f) * boss.Hp / boss.MaxHealth;
+            if (fillW > 0f)
+                DrawRect(new Rect2(r.Position.X + 4f, r.Position.Y + 4f, fillW, r.Size.Y - 8f), boss.IsButtonArmed ? Palette.DefuseGreenBright : Palette.TntRed);
+            for (int i = 1; i < boss.MaxHealth; i++)
+            {
+                float sx = r.Position.X + w * i / boss.MaxHealth;
+                DrawLine(new Vector2(sx, r.Position.Y), new Vector2(sx, r.End.Y), Palette.Ink, 3f);
+            }
+            CatHead(new Vector2(r.Position.X - 24f, r.Position.Y + 16f), 20f, Palette.White);
+            CatHead(new Vector2(r.End.X + 24f, r.Position.Y + 16f), 20f, Palette.White);
+            if (boss.IsButtonArmed)
+                Toon.Text(this, new Vector2(cx, r.End.Y + 34f), "FONCE SUR LE BOUTON VERT DEFUSE !", 24, Palette.DefuseGreenBright, 6, HorizontalAlignment.Center, 720f);
+        }
+
         private void Panel(Vector2 size)
         {
             DrawRect(new Rect2(Vector2.Zero, size), new Color(0.05f, 0.08f, 0.06f, 0.58f));
@@ -309,7 +333,10 @@ public partial class Hud : CanvasLayer
             Panel(size);
             var c = size / 2f;
             var t = _w.Tally;
-            Toon.Text(this, c + new Vector2(0f, -190f), "NIVEAU TERMINÉ !", 84, Palette.Gold, 16, HorizontalAlignment.Center, 1100f);
+            string title = _w.Boss is { Model.State: EddyBoomOver.Core.Enemies.BossState.Defeated }
+                ? "BOSS VAINCU !"
+                : _w.UnlockedNextLevel ? "2-1 ENFER DÉBLOQUÉ !" : "NIVEAU TERMINÉ !";
+            Toon.Text(this, c + new Vector2(0f, -190f), title, 76, Palette.Gold, 16, HorizontalAlignment.Center, 1100f);
             string[] lines =
             [
                 $"Chatons dorés : {HudFormatter.Counter(t.GoldenKittens, t.GoldenKittensTotal)}",
@@ -321,7 +348,7 @@ public partial class Hud : CanvasLayer
             for (int i = 0; i < lines.Length; i++)
                 Toon.Text(this, c + new Vector2(0f, -90f + i * 56f), lines[i], 40, Palette.White, 9, HorizontalAlignment.Center, 1100f);
             if (_w.CompleteFor > 1f && (int)(_time * 2f) % 2 == 0)
-                Toon.Text(this, c + new Vector2(0f, 240f), "A / Espace : rejouer", 38, Palette.TntRed, 8, HorizontalAlignment.Center, 1100f);
+                Toon.Text(this, c + new Vector2(0f, 240f), "A / Espace : carte du monde   ·   R : rejouer", 34, Palette.TntRed, 8, HorizontalAlignment.Center, 1100f);
         }
 
         private void DrawPause(Vector2 size)
@@ -333,10 +360,11 @@ public partial class Hud : CanvasLayer
             [
                 "Start / Échap : reprendre",
                 "Select / R : recommencer le niveau",
+                "B / K : carte du monde",
                 "Maintenir Select + Start (ou Q) : quitter",
             ];
             for (int i = 0; i < lines.Length; i++)
-                Toon.Text(this, c + new Vector2(0f, -30f + i * 70f), lines[i], 42, Palette.White, 9, HorizontalAlignment.Center, 1100f);
+                Toon.Text(this, c + new Vector2(0f, -45f + i * 62f), lines[i], 38, Palette.White, 9, HorizontalAlignment.Center, 1100f);
             var pads = Godot.Input.GetConnectedJoypads();
             string padInfo = pads.Count == 0 ? "Aucune manette détectée" : string.Join("  ·  ", pads.Select(p => Godot.Input.GetJoyName(p)));
             Toon.Text(this, c + new Vector2(0f, 230f), padInfo, 26, Palette.Metal, 0, HorizontalAlignment.Center, 1100f);

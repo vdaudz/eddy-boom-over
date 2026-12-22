@@ -15,11 +15,12 @@ public partial class PlatformNode : StaticBody2D, IBakedArt
 {
     private PlatformDef _def;
     private float _legDepth;
+    private LevelTheme _theme = LevelTheme.Swamp;
     private PainterlyStyle _style = PainterlyStyle.High;
 
-    public static PlatformNode Create(PlatformDef def, float legDepth)
+    public static PlatformNode Create(PlatformDef def, float legDepth, LevelTheme theme = LevelTheme.Swamp)
     {
-        var node = new PlatformNode { _def = def, _legDepth = legDepth, Name = $"{def.Kind}_{(int)def.Rect.X}_{(int)def.Rect.Y}" };
+        var node = new PlatformNode { _def = def, _legDepth = legDepth, _theme = theme, Name = $"{def.Kind}_{(int)def.Rect.X}_{(int)def.Rect.Y}" };
         var r = def.Rect;
         node.Position = new Vector2(r.X, r.Y);
         node.CollisionLayer = PhysicsLayers.Bit(def.IsOneWay ? PhysicsLayers.OneWay : PhysicsLayers.World);
@@ -56,12 +57,12 @@ public partial class PlatformNode : StaticBody2D, IBakedArt
 
     private void DrawStone(float w, float h)
     {
+        bool hell = _theme == LevelTheme.Hell;
         int seed = (int)_def.Rect.X * 7 + (int)_def.Rect.Y * 13;
         var plan = StoneWallLayout.Build(w, h, seed);
         float backD = h >= 80f ? _style.WalkwayBackDepth : 4f;
         float frontD = MathF.Min(_style.WalkwayFrontDepth, h);
 
-        // Organic outer rocky silhouette (top starts at Y = 0 for vertical sides, cap sits above in 2.5D).
         var outline = new List<Vector2>();
         int hSteps = Math.Max(2, (int)(w / 90f));
         for (int i = 0; i <= hSteps; i++) outline.Add(new Vector2(w * i / hSteps, 0f));
@@ -74,29 +75,41 @@ public partial class PlatformNode : StaticBody2D, IBakedArt
             outline.Add(new Vector2(-plan.LeftNotches[i] * 1.15f, h * i / vSteps));
 
         var pts = outline.ToArray();
-        this.SpanColoredPolygon(pts, Palette.Mortar);
+        var mortar = hell ? new Color("1f0d10") : Palette.Mortar;
+        this.SpanColoredPolygon(pts, mortar);
         Toon.GradientRect(this, new Rect2(4f, 4f, MathF.Max(2f, w - 8f), MathF.Max(2f, h - 8f)),
-            Palette.Mortar.Lightened(0.08f), Palette.Ink);
+            hell ? new Color("3d1414") : Palette.Mortar.Lightened(0.08f), Palette.Ink);
 
-        // Masonry blocks with subtle fine ink, varied sandstone/moss tones, and comic hatching.
         var inkMasonry = Palette.Ink with { A = 0.68f };
         var hatchCol = Palette.InkSoft with { A = 0.32f };
         for (int i = 0; i < plan.Blocks.Length; i++)
         {
             var blk = plan.Blocks[i];
             float depthT = Mathf.Clamp((blk.Y - StoneWallLayout.TopCap) / MathF.Max(220f, MathF.Min(h, 640f)), 0f, 1f);
-            var baseCol = blk.Tone < 0.36f ? Palette.StoneWarm.Lightened(0.05f)
-                : blk.Tone < 0.68f ? Palette.StoneWarm
-                : blk.Tone < 0.88f ? Palette.StoneCool
-                : Palette.Stone;
-            baseCol = baseCol.Lerp(Palette.StoneDeep, depthT * 0.50f);
-            if (blk.MossTint > 0.72f) baseCol = baseCol.Lerp(Palette.MossDeep, 0.16f);
+            Color baseCol;
+            if (hell)
+            {
+                baseCol = blk.Tone < 0.36f ? Palette.HellRockLight
+                    : blk.Tone < 0.72f ? Palette.HellRock
+                    : Palette.HellRockDark.Lightened(0.12f);
+                baseCol = baseCol.Lerp(Palette.HellRockDark, depthT * 0.56f);
+                if (blk.MossTint > 0.74f) baseCol = baseCol.Lerp(Palette.LavaMid, 0.22f);
+            }
+            else
+            {
+                baseCol = blk.Tone < 0.36f ? Palette.StoneWarm.Lightened(0.05f)
+                    : blk.Tone < 0.68f ? Palette.StoneWarm
+                    : blk.Tone < 0.88f ? Palette.StoneCool
+                    : Palette.Stone;
+                baseCol = baseCol.Lerp(Palette.StoneDeep, depthT * 0.50f);
+                if (blk.MossTint > 0.72f) baseCol = baseCol.Lerp(Palette.MossDeep, 0.16f);
+            }
+
             if (blk.Y < StoneWallLayout.TopCap + 26f) baseCol = baseCol.Darkened(0.16f);
 
             var rect = new Rect2(blk.X, blk.Y, blk.Width, blk.Height);
             Toon.BeveledStone(this, rect, baseCol, _style.MasonryOutline, seed + i * 31);
 
-            // Delicate diagonal comic ink hatching on ~35% of stones in High quality.
             if (_style.HatchingEnabled && Toon.Hash(seed + i, 83) > 0.64f && blk.Width >= 32f && blk.Height >= 26f)
             {
                 int lines = blk.Width > 72f ? 5 : 3;
@@ -110,39 +123,47 @@ public partial class PlatformNode : StaticBody2D, IBakedArt
                 float cy = blk.Y + 3f;
                 var cMid = new Vector2(cx + (Toon.Hash(seed + i, 6) - 0.5f) * 14f, blk.Y + blk.Height * 0.52f);
                 var cEnd = new Vector2(cMid.X + (Toon.Hash(seed + i, 7) - 0.5f) * 12f, blk.Y + blk.Height - 5f);
-                this.SpanPolyline([new(cx, cy), cMid, cEnd], inkMasonry, 1.5f, true);
+                this.SpanPolyline([new(cx, cy), cMid, cEnd], hell ? Palette.LavaSurface with { A = 0.78f } : inkMasonry, hell ? 2.1f : 1.5f, true);
             }
         }
 
-        // Outer cliff silhouette with refined ink weight (never heavy 5.5px marker).
         Toon.Closed(this, pts, Palette.Ink with { A = 0.88f }, _style.PropOutline + 0.6f);
 
-        // --- 2.5D sandy walkway deck extending behind the actors' feet (Y = -backD..0..+frontD) ---
         if (w >= 80f)
         {
-            Vector2[] backGrass = [new(-2f, -backD - 2f), new(w + 2f, -backD - 2f), new(w + 2f, -backD + 4f), new(-2f, -backD + 4f)];
-            this.SpanColoredPolygon(backGrass, Palette.MossDeep with { A = 0.72f });
+            Vector2[] backTrim = [new(-2f, -backD - 2f), new(w + 2f, -backD - 2f), new(w + 2f, -backD + 4f), new(-2f, -backD + 4f)];
+            this.SpanColoredPolygon(backTrim, hell ? Palette.LavaDeep with { A = 0.82f } : Palette.MossDeep with { A = 0.72f });
 
-            Toon.GradientRect(this, new Rect2(-1f, -backD, w + 2f, backD + 2f), Palette.WalkwayTop, Palette.WalkwayMid);
-            Toon.GradientRect(this, new Rect2(-1f, 0f, w + 2f, frontD), Palette.WalkwayMid, Palette.WalkwayShadow);
+            Toon.GradientRect(this, new Rect2(-1f, -backD, w + 2f, backD + 2f),
+                hell ? Palette.HellWalkwayTop : Palette.WalkwayTop,
+                hell ? Palette.HellWalkwayMid : Palette.WalkwayMid);
+            Toon.GradientRect(this, new Rect2(-1f, 0f, w + 2f, frontD),
+                hell ? Palette.HellWalkwayMid : Palette.WalkwayMid,
+                hell ? Palette.HellWalkwayShadow : Palette.WalkwayShadow);
 
-            // Soft contact lip shadow under the front stone edge.
             if (h > frontD + 8f)
                 Toon.GradientRect(this, new Rect2(0f, frontD, w, 10f), Palette.Ink with { A = 0.30f }, Palette.Ink with { A = 0f });
 
-            // Back-edge delicate grass blades and pebbles (gives rich 3/4 depth behind Eddy's boots!).
             for (float gx = 18f; gx < w - 16f; gx += 42f + 26f * Toon.Hash(seed + (int)gx, 11))
             {
                 float gh = 6f + 7f * Toon.Hash(seed + (int)gx, 12);
-                DrawLine(new Vector2(gx, -backD + 1f), new Vector2(gx - 3f, -backD - gh), Palette.MossDeep with { A = 0.82f }, 2f, true);
-                DrawLine(new Vector2(gx + 3f, -backD + 1f), new Vector2(gx + 5f, -backD - gh * 0.78f), Palette.MossLush with { A = 0.85f }, 1.6f, true);
+                if (hell)
+                {
+                    DrawLine(new Vector2(gx, -backD + 1f), new Vector2(gx - 2f, -backD - gh * 0.85f), Palette.LavaMid, 2f, true);
+                    DrawLine(new Vector2(gx + 3f, -backD + 1f), new Vector2(gx + 4f, -backD - gh * 0.55f), Palette.EmberGlow, 1.5f, true);
+                }
+                else
+                {
+                    DrawLine(new Vector2(gx, -backD + 1f), new Vector2(gx - 3f, -backD - gh), Palette.MossDeep with { A = 0.82f }, 2f, true);
+                    DrawLine(new Vector2(gx + 3f, -backD + 1f), new Vector2(gx + 5f, -backD - gh * 0.78f), Palette.MossLush with { A = 0.85f }, 1.6f, true);
+                }
             }
 
-            // Subtle flagstone seams & scattered tiny pebbles across the 2.5D path.
             float jx = 64f + 36f * Toon.Hash(seed, 41);
             while (jx < w - 30f)
             {
-                DrawLine(new Vector2(jx + 6f, -backD + 2f), new Vector2(jx - 6f, frontD - 1f), Palette.WalkwayShadow with { A = 0.45f }, 1.5f, true);
+                DrawLine(new Vector2(jx + 6f, -backD + 2f), new Vector2(jx - 6f, frontD - 1f),
+                    (hell ? Palette.HellWalkwayShadow : Palette.WalkwayShadow) with { A = 0.45f }, 1.5f, true);
                 jx += 86f + 70f * Toon.Hash(seed + (int)jx, 42);
             }
 
@@ -151,46 +172,55 @@ public partial class PlatformNode : StaticBody2D, IBakedArt
                 float px = 22f + Toon.Hash(seed + p, 48) * (w - 44f);
                 float py = -backD + 4f + Toon.Hash(seed + p, 49) * (backD + frontD - 8f);
                 this.SpanColoredPolygon(Toon.EllipsePoints(new(px, py), new Vector2(3.5f + 2.5f * Toon.Hash(seed + p, 50), 1.8f), 8),
-                    Palette.WalkwayShadow with { A = 0.55f });
+                    (hell ? Palette.HellWalkwayShadow : Palette.WalkwayShadow) with { A = 0.55f });
             }
 
             DrawLine(new Vector2(0f, -backD), new Vector2(w, -backD), Palette.Ink with { A = 0.48f }, 1.6f, true);
-            DrawLine(new Vector2(0f, frontD), new Vector2(w, frontD), Palette.Ink with { A = 0.78f }, 2.1f, true);
+            DrawLine(new Vector2(0f, frontD), new Vector2(w, frontD), hell ? Palette.LavaSurface with { A = 0.65f } : Palette.Ink with { A = 0.78f }, 2.1f, true);
         }
 
-        // Hanging gnarled roots emerging from dark crevices beneath the lip.
-        foreach (var r in plan.Roots) DrawHangingRoot(new Vector2(r.X, frontD - 2f), r.Length, r.Seed);
-
-        // Dramatic gnarled roots clinging over cliff edges above the swamp.
-        if (h >= 240f && w >= 400f)
+        if (hell)
         {
-            DrawSideRoot(new Vector2(w - 2f, 150f + 70f * Toon.Hash(seed, 91)), 1, seed + 501);
-            DrawSideRoot(new Vector2(w - 4f, 220f + 90f * Toon.Hash(seed, 93)), 1, seed + 521);
-            if (w >= 600f)
-                DrawSideRoot(new Vector2(2f, 180f + 80f * Toon.Hash(seed, 92)), -1, seed + 509);
-        }
-
-        // Lush organic moss cushions spilling naturally over the 2.5D edge (thin warm ink).
-        for (int i = 0; i < plan.Moss.Length; i++)
-        {
-            var m = plan.Moss[i];
-            DrawMossOverhang(m, frontD, seed + i * 19);
-
-            int tufts = m.Width > 54f ? 3 : 2;
-            for (int t = 0; t < tufts; t++)
+            foreach (var r in plan.Roots)
             {
-                float tx = m.X + (t - (tufts - 1) * 0.5f) * (m.Width * 0.28f);
-                float hTuft = 8f + 9f * Toon.Hash(seed + i * 7 + t, 61);
-                float bend = (Toon.Hash(seed + i * 7 + t, 62) - 0.5f) * 8f;
-                DrawLine(new Vector2(tx, 1f), new Vector2(tx + bend, -hTuft), Palette.MossDeep, 2.2f, true);
-                DrawLine(new Vector2(tx, 1f), new Vector2(tx - bend * 0.5f, -hTuft * 0.8f), Palette.MossHighlight, 1.5f, true);
+                float sh = 24f + r.Length * 0.45f;
+                Vector2[] st = [new(r.X - 10f, frontD - 1f), new(r.X + 10f, frontD - 1f), new(r.X, frontD + sh)];
+                this.SpanColoredPolygon(st, Palette.HellRockDark);
+                Toon.Closed(this, st, Palette.Ink, 1.8f);
+            }
+        }
+        else
+        {
+            foreach (var r in plan.Roots) DrawHangingRoot(new Vector2(r.X, frontD - 2f), r.Length, r.Seed);
+            if (h >= 240f && w >= 400f)
+            {
+                DrawSideRoot(new Vector2(w - 2f, 150f + 70f * Toon.Hash(seed, 91)), 1, seed + 501);
+                DrawSideRoot(new Vector2(w - 4f, 220f + 90f * Toon.Hash(seed, 93)), 1, seed + 521);
+                if (w >= 600f)
+                    DrawSideRoot(new Vector2(2f, 180f + 80f * Toon.Hash(seed, 92)), -1, seed + 509);
             }
 
-            if (Toon.Hash(seed + i, 73) > 0.72f)
+            for (int i = 0; i < plan.Moss.Length; i++)
             {
-                var fp = new Vector2(m.X + (Toon.Hash(seed + i, 74) - 0.5f) * m.Width * 0.4f, -6f - 4f * Toon.Hash(seed + i, 75));
-                DrawCircle(fp, 3.2f, Palette.Ink with { A = 0.72f });
-                DrawCircle(fp, 2.1f, Palette.Gold);
+                var m = plan.Moss[i];
+                DrawMossOverhang(m, frontD, seed + i * 19);
+
+                int tufts = m.Width > 54f ? 3 : 2;
+                for (int t = 0; t < tufts; t++)
+                {
+                    float tx = m.X + (t - (tufts - 1) * 0.5f) * (m.Width * 0.28f);
+                    float hTuft = 8f + 9f * Toon.Hash(seed + i * 7 + t, 61);
+                    float bend = (Toon.Hash(seed + i * 7 + t, 62) - 0.5f) * 8f;
+                    DrawLine(new Vector2(tx, 1f), new Vector2(tx + bend, -hTuft), Palette.MossDeep, 2.2f, true);
+                    DrawLine(new Vector2(tx, 1f), new Vector2(tx - bend * 0.5f, -hTuft * 0.8f), Palette.MossHighlight, 1.5f, true);
+                }
+
+                if (Toon.Hash(seed + i, 73) > 0.72f)
+                {
+                    var fp = new Vector2(m.X + (Toon.Hash(seed + i, 74) - 0.5f) * m.Width * 0.4f, -6f - 4f * Toon.Hash(seed + i, 75));
+                    DrawCircle(fp, 3.2f, Palette.Ink with { A = 0.72f });
+                    DrawCircle(fp, 2.1f, Palette.Gold);
+                }
             }
         }
     }
