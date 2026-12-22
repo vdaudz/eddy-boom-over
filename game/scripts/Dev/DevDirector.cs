@@ -17,6 +17,7 @@ namespace EddyBoomOver.Game.Dev;
 ///   --selftest            in-engine integration scenarios, exit code 0/1 (CI)
 ///   --screenshots=DIR     scripted tour saving PNGs (docs, PR previews)
 ///   --fxshots=DIR         close-ups of characters and effects, frame by frame (spec 007)
+///   --magicshots=DIR      magic items and, with --level=P-1, the beach level (specs 012 to 014)
 ///   --demo                scripted run through the level (use with --write-movie)
 ///   --perfbench[=FILE]    demo run while sampling real frame time, slow motion, CPU and allocations (spec 011)
 ///   --perfdiag            standing still, hides one layer at a time and reports frame time, GPU and draw calls (PF-16)
@@ -26,8 +27,10 @@ public partial class DevDirector : Node
     private readonly GameWorld _w;
     private readonly string _mode;
     private readonly string _arg;
-    private readonly List<string> _failures = new();
-    private int _checks;
+    // Static: the self test continues in the next level, with a new scene and a new director (BL-05).
+    private static readonly List<string> _failures = new();
+    private static int _checks;
+    private static bool _resumeOnBeach;
 
     private DevDirector(GameWorld world, string mode, string arg)
     {
@@ -44,6 +47,7 @@ public partial class DevDirector : Node
         if (args.Contains("--selftest")) world.AddChild(new DevDirector(world, "selftest", ""));
         else if (args.FirstOrDefault(a => a.StartsWith("--screenshots=")) is { } s) world.AddChild(new DevDirector(world, "screenshots", s.Split('=', 2)[1]));
         else if (args.FirstOrDefault(a => a.StartsWith("--fxshots=")) is { } fxs) world.AddChild(new DevDirector(world, "fxshots", fxs.Split('=', 2)[1]));
+        else if (args.FirstOrDefault(a => a.StartsWith("--magicshots=")) is { } ms) world.AddChild(new DevDirector(world, "magicshots", ms.Split('=', 2)[1]));
         else if (args.Contains("--demo")) world.AddChild(new DevDirector(world, "demo", ""));
         else if (args.Contains("--perfdiag")) world.AddChild(new DevDirector(world, "perfdiag", ""));
         else if (args.FirstOrDefault(a => a.StartsWith("--perfbench")) is { } pb)
@@ -53,13 +57,23 @@ public partial class DevDirector : Node
     public override async void _Ready()
     {
         // A game over reloads the scene: only the first director runs.
-        if (GetTree().Root.HasMeta("dev_director_ran")) return;
+        bool resume = _resumeOnBeach;
+        _resumeOnBeach = false;
+        if (!resume && GetTree().Root.HasMeta("dev_director_ran"))
+        {
+            if (_mode != "selftest") return;
+            GD.PrintErr("[selftest] FAILED: unexpected game over, the scenario was interrupted");
+            GetTree().Quit(1);
+            return;
+        }
+
         GetTree().Root.SetMeta("dev_director_ran", true);
         try
         {
             switch (_mode)
             {
-                case "selftest": await SelfTest(); break;
+                case "selftest": await (_w.Layout.Theme == Core.Level.LevelTheme.Beach ? BeachSelfTest() : SelfTest()); break;
+                case "magicshots": await MagicScreenshots(_arg); break;
                 case "screenshots": await Screenshots(_arg); break;
                 case "fxshots": await FxShots(_arg); break;
                 case "demo": await Demo(); break;
@@ -153,6 +167,7 @@ public partial class DevDirector : Node
     {
         await Until(() => !_w.Lives.IsDead, 3f);
         await Frames(1);
+        while (_w.Lives.TryHeal()) { } // scenarios die more than 3 times: no game over halfway
     }
 
     private float CatDist(int i) => NVec.Distance(Cat(i).Model.Position, P.Feet);
@@ -241,13 +256,13 @@ public partial class DevDirector : Node
 
         await CheckRedrawOncePerFrame();
 
+        await CheckMagic();
+
         Teleport(l.Exit.X - 60f, l.Exit.Y);
         await Ticks60(5);
         Check("VS-10 exit completes level", _w.IsComplete);
 
-        GD.Print($"[selftest] {_checks - _failures.Count}/{_checks} passed");
-        if (_failures.Count > 0) GD.PrintErr($"[selftest] FAILED: {string.Join(", ", _failures)}");
-        GetTree().Quit(_failures.Count == 0 ? 0 : 1);
+        await GoToNextLevel();
     }
 
     /// <summary>

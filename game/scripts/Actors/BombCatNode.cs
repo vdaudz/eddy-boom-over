@@ -88,6 +88,7 @@ public partial class BombCatNode : CharacterBody2D
                 break;
             }
             case BombCatState.Exploded:
+            case BombCatState.Hexed:
                 if (Visible)
                 {
                     Visible = false;

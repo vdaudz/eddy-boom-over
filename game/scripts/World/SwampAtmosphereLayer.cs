@@ -14,6 +14,9 @@ public partial class SwampAtmosphereLayer : CanvasLayer
     private AtmosphereQuality _quality = AtmosphereQuality.High;
     private OverlayView _view = null!;
 
+    /// <summary>Fireflies, boulder and branch belong to the swamp; paper and vignette to every level (spec 014).</summary>
+    public bool Swamp { get; init; } = true;
+
     public override void _Ready()
     {
         Name = "SwampAtmosphere";
@@ -24,8 +27,12 @@ public partial class SwampAtmosphereLayer : CanvasLayer
         _quality = AtmosphereQuality.From(fx);
         if (_quality == AtmosphereQuality.Low) return;
 
-        _view = new OverlayView(_quality);
-        AddChild(_view);
+        if (Swamp)
+        {
+            _view = new OverlayView(_quality);
+            AddChild(_view);
+        }
+
         if (_quality.PaperGrain || _quality.Vignette) AddChild(new PaperOverlay(_quality));
     }
 

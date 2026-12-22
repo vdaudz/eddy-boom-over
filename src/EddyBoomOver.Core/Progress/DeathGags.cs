@@ -10,6 +10,9 @@ public static class DeathGags
         [DeathCause.Chomped] = ["Croqué !", "Miam, dit la plante.", "Pas végétarienne, celle-là.", "Mâché, recraché."],
         [DeathCause.Octopus] = ["Englouti !", "Câlin de pieuvre fatal.", "Trois yeux, zéro pitié.", "Aspiré !"],
         [DeathCause.Fall] = ["Disparu !", "Plouf… très loin.", "La gravité gagne toujours."],
+        [DeathCause.Drowned] = ["Noyé !", "Il avait oublié sa bouée.", "Baignade non surveillée.", "Glou."],
+        [DeathCause.Magic] = ["Abracada… boum.", "Lire la notice avant usage.", "Dosage approximatif.", "Magie : 1, barbare : 0."],
+        [DeathCause.Crushed] = ["Fausse note !", "Aplati en do mineur.", "La musique, ça pèse."],
     };
 
     public static string Title => "GAME OVER";

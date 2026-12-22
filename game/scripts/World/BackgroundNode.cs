@@ -1,4 +1,5 @@
 using EddyBoomOver.Core.Fx;
+using EddyBoomOver.Core.Level;
 using EddyBoomOver.Core.World;
 using EddyBoomOver.Game.Render;
 using Godot;
@@ -26,6 +27,8 @@ public partial class BackgroundNode : CanvasLayer
     private float _time;
     private AtmosphereQuality _quality = AtmosphereQuality.High;
 
+    public LevelTheme Theme { get; init; } = LevelTheme.Swamp;
+
     public override void _Ready()
     {
         Layer = -10;
@@ -38,6 +41,12 @@ public partial class BackgroundNode : CanvasLayer
         var fx = FxQuality.Select(OS.GetCmdlineUserArgs(), Engine.GetArchitectureName());
         _quality = AtmosphereQuality.From(fx);
         var washMat = ProceduralMaterials.Backdrop();
+
+        if (Theme == LevelTheme.Beach)
+        {
+            AddBeachLayers(washMat);
+            return;
+        }
 
         AddChild(new SkyLayer(_quality));
         AddLayer(new FarHillsLayer(0, Palette.HillFar.Lightened(0.08f), new Color("d9e4cf").Lerp(Palette.HillFar, 0.3f), 430f, 82f) { Material = washMat, Name = "FarHills" }, 0.08f, bakeTop: 540f);

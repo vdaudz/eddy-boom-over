@@ -1,4 +1,5 @@
 using EddyBoomOver.Core.Level;
+using EddyBoomOver.Core.Magic;
 using EddyBoomOver.Game.Actors;
 using EddyBoomOver.Game.Render;
 using Godot;
@@ -14,32 +15,37 @@ public sealed class LevelNodes
     public List<OctopusNode> Octopuses { get; } = new();
     public List<PickupNode> Pickups { get; } = new();
     public List<CheckpointNode> Checkpoints { get; } = new();
+    public List<GrenadierNode> Grenadiers { get; } = new();
+    /// <summary>One reusable grenade per grenadier, same index (GR-08).</summary>
+    public List<GrenadeNode> Grenades { get; } = new();
+    public MagicPickupNode Magic { get; set; } = null!;
     public ExitNode Exit { get; set; } = null!;
 }
 
 /// <summary>Instantiates Godot nodes from pure level data (spec 005).</summary>
 public static class LevelBuilder
 {
-    public static LevelNodes Build(Node2D root, LevelLayout layout)
+    public static LevelNodes Build(Node2D root, LevelLayout layout, MagicItemKind magic)
     {
         var nodes = new LevelNodes();
+        bool beach = layout.Theme == LevelTheme.Beach;
         var baker = new StaticArtBaker();
         root.AddChild(baker); // before the level: pickups ask it for their sprite in _Ready (PF-14)
         var level = new Node2D { Name = "Level" };
         root.AddChild(level);
 
-        level.AddChild(WorldPropsNode.Create(layout));
-        foreach (var pit in layout.ToxicPits) level.AddChild(ToxicPitNode.Create(pit));
+        level.AddChild(beach ? BeachPropsNode.Create(layout) : WorldPropsNode.Create(layout));
+        foreach (var pit in layout.ToxicPits) level.AddChild(beach ? SeaNode.Create(pit) : ToxicPitNode.Create(pit));
         foreach (var p in layout.Platforms)
         {
             float legs = p.IsOneWay && p.Rect.Width > 100f ? layout.Bounds.Bottom - p.Rect.Bottom : 0f;
-            level.AddChild(PlatformNode.Create(p, legs));
+            level.AddChild(PlatformNode.Create(p, legs, layout.Theme));
         }
 
         foreach (var b in layout.RopeBridges) level.AddChild(RopeBridgeNode.Create(b));
         foreach (var c in layout.Climbables) level.AddChild(ClimbableNode.Create(c));
 
-        nodes.Exit = ExitNode.Create(new Vector2(layout.Exit.X, layout.Exit.Y));
+        nodes.Exit = ExitNode.Create(new Vector2(layout.Exit.X, layout.Exit.Y), mossy: !beach);
         level.AddChild(nodes.Exit);
 
         foreach (var cp in layout.Checkpoints)
@@ -55,6 +61,9 @@ public static class LevelBuilder
             nodes.Pickups.Add(n);
             level.AddChild(n);
         }
+
+        nodes.Magic = MagicPickupNode.Create(magic, layout.MagicSpot.ToGodot());
+        level.AddChild(nodes.Magic);
 
         int id = 0;
         foreach (var t in layout.TntCrates)
@@ -74,7 +83,7 @@ public static class LevelBuilder
 
         foreach (var o in layout.Octopuses)
         {
-            var n = OctopusNode.Create(o);
+            var n = OctopusNode.Create(o, beach);
             nodes.Octopuses.Add(n);
             level.AddChild(n);
         }
@@ -85,6 +94,17 @@ public static class LevelBuilder
             var n = BombCatNode.Create(id++, c);
             nodes.Cats.Add(n);
             level.AddChild(n);
+        }
+
+        id = 0;
+        foreach (var g in layout.Grenadiers)
+        {
+            var n = GrenadierNode.Create(400 + id, g);
+            var grenade = GrenadeNode.Create(300 + id++);
+            nodes.Grenadiers.Add(n);
+            nodes.Grenades.Add(grenade);
+            level.AddChild(n);
+            level.AddChild(grenade);
         }
 
         // PF-13: the static decor is rendered once into texture tiles instead of every frame.

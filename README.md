@@ -28,6 +28,7 @@ Alternative sans rien installer : l'action GitHub **CI → Export** produit `Edd
 | Sauter, double saut | **A** (Croix) | Espace, Z |
 | Batte cloutée (renvoyer les Chats-Bombes, TNT, assommer la Gueule-Plante) | **X** (Carré) | J, X |
 | Désamorcer (avec une pince) | **B** (Rond) | K, C |
+| Magie : boire la potion / lancer un sort | **Y** (Triangle) | L, V |
 | Traverser une planche | Bas + A | Bas + Espace |
 | Pause / reprendre | Start | Échap |
 | Recommencer (en pause) | Select | R |
@@ -42,7 +43,7 @@ specs/NNN-feature/spec.md   →  tests/…Core.Tests (rouge)  →  src/EddyBoomO
 - **Specs** : [`specs/`](specs/README.md) — chaque critère d'acceptation a un ID (`PM-03`, `CB-07`…) repris dans le nom du test.
 - **Core** (`src/EddyBoomOver.Core`) : toutes les règles en C# pur, sans Godot → tests xUnit en ~100 ms.
 - **Jeu** (`game/`) : Godot 4.6 .NET, rendu *Compatibility* (Raspberry Pi), dessin procédural trait noir + aplats.
-- **Selftest in-engine** : `godot --headless --path game -- --selftest` (16 scénarios, utilisé par la CI).
+- **Selftest in-engine** : `godot --headless --path game -- --selftest` (les deux niveaux, utilisé par la CI).
 
 ```bash
 dotnet test tests/EddyBoomOver.Core.Tests

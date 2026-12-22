@@ -67,6 +67,14 @@ public sealed class LifeSystem
         return LifeEvent.GameOver;
     }
 
+    /// <summary>MG-12: one life back, never above the maximum.</summary>
+    public bool TryHeal()
+    {
+        if (IsDead || Lives >= MaxLives) return false;
+        Lives++;
+        return true;
+    }
+
     public bool ActivateCheckpoint(int index, Vector2 position)
     {
         if (index <= CheckpointIndex) return false;

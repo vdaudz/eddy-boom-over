@@ -35,6 +35,7 @@ public static class DefaultBindings
         new(GameActions.Jump, ["Space", "Z"], [PadButton.South], []),
         new(GameActions.Attack, ["J", "X"], [PadButton.West], []),
         new(GameActions.Defuse, ["K", "C"], [PadButton.East], []),
+        new(GameActions.Magic, ["L", "V"], [PadButton.North], []),
         new(GameActions.Pause, ["Escape", "Enter"], [PadButton.Start], []),
         new(GameActions.Restart, ["R"], [PadButton.Back], []),
         // Gamepad quit = hold Back + Start (HoldCombo), see spec 006.

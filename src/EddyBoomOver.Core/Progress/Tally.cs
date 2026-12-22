@@ -17,8 +17,9 @@ public sealed class Tally
     public int DefuseKits { get; private set; }
     public int Defused { get; private set; }
     public int BombCatsTotal { get; }
+    public int GrenadesReturned { get; private set; }
 
-    public int Score => GoldenKittens * 10 + Tacocats * 100 + Defused * 50;
+    public int Score => GoldenKittens * 10 + Tacocats * 100 + Defused * 50 + GrenadesReturned * 75;
 
     public void CollectGoldenKitten() => GoldenKittens = Math.Min(GoldenKittens + 1, GoldenKittensTotal);
     public void CollectTacocat() => Tacocats = Math.Min(Tacocats + 1, TacocatsTotal);
@@ -30,6 +31,9 @@ public sealed class Tally
         DefuseKits--;
         return true;
     }
+
+    /// <summary>GR-10: a grenadier was hit by its own grenade.</summary>
+    public void RegisterReturn() => GrenadesReturned++;
 
     public void RegisterDefuse() => Defused = Math.Min(Defused + 1, BombCatsTotal);
 }

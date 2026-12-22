@@ -32,5 +32,8 @@ Chaque feature du jeu naît d'une **spec** avant d'avoir du code. Le cycle :
 | 009 | [Retouche artistique des personnages](009-character-art/spec.md) | CA | ✅ démo |
 | 010 | [Rendu BD peint, profondeur 2.5D & personnages](010-painterly-render/spec.md) | PR | ✅ démo |
 | 011 | [Performance : 60 fps fluides](011-performance/spec.md) | PF | ✅ démo |
+| 012 | [Potions & baguettes magiques](012-magic-items/spec.md) | MG | ✅ démo |
+| 013 | [Grenadiers & grenades renvoyables](013-grenadiers/spec.md) | GR | ✅ démo |
+| 014 | [Niveau « L'Oasis Explosive »](014-beach-level/spec.md) | BL | ✅ démo |
 
-Prochaines specs suggérées : 012 audio/SFX, 013 carte du monde, 014 boss Gueule-Plante.
+Prochaines specs suggérées : 015 audio/SFX, 016 carte du monde, 017 boss Gueule-Plante.

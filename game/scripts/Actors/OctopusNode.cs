@@ -2,6 +2,7 @@ using EddyBoomOver.Core.Enemies;
 using EddyBoomOver.Core.Level;
 using EddyBoomOver.Game.Fx;
 using EddyBoomOver.Game.Render;
+using EddyBoomOver.Game.World;
 using Godot;
 using NVec = System.Numerics.Vector2;
 
@@ -20,8 +21,12 @@ public partial class OctopusNode : Node2D
 
     public Octopus Model { get; private set; } = null!;
 
-    public static OctopusNode Create(OctopusDef def) => new()
+    private Color _liquid = Palette.Acid, _foam = Palette.AcidFoam;
+
+    public static OctopusNode Create(OctopusDef def, bool sea) => new()
     {
+        _liquid = sea ? SeaNode.Surface : Palette.Acid,
+        _foam = sea ? SeaNode.Foam : Palette.AcidFoam,
         Model = new Octopus(def.SurfaceCenter, def.PhaseOffset),
         Position = new Vector2(def.SurfaceCenter.X, def.SurfaceCenter.Y),
         Name = "Octopus",
@@ -41,9 +46,9 @@ public partial class OctopusNode : Node2D
             {
                 // Splash where each tentacle breaks the surface.
                 float power = phase == OctopusPhase.Rising ? 1f : 0.6f;
-                foreach (float x in TentacleX) fx.Drops(GlobalPosition + new Vector2(x, 0f), Palette.Acid, 5, power, 0.5f);
-                fx.Drops(GlobalPosition, Palette.AcidFoam, 6, power * 0.8f, 0.9f);
-                fx.Ring(GlobalPosition, 30f, 150f, Palette.AcidFoam with { A = 0.8f }, 8f, 0.4f);
+                foreach (float x in TentacleX) fx.Drops(GlobalPosition + new Vector2(x, 0f), _liquid, 5, power, 0.5f);
+                fx.Drops(GlobalPosition, _foam, 6, power * 0.8f, 0.9f);
+                fx.Ring(GlobalPosition, 30f, 150f, _foam with { A = 0.8f }, 8f, 0.4f);
             }
 
             if (Model.Height > 0.5f)
@@ -53,7 +58,7 @@ public partial class OctopusNode : Node2D
                 {
                     _dripClock = 0.14f;
                     float x = TentacleX[(int)(_time * 7f) % 4];
-                    fx.Emit(FxKind.Drop, GlobalPosition + new Vector2(x, -Octopus.Reach * Model.Height * 0.6f), new Vector2(0f, 80f), 0.5f, 5f, 3f, Palette.Acid, gravity: 1100f);
+                    fx.Emit(FxKind.Drop, GlobalPosition + new Vector2(x, -Octopus.Reach * Model.Height * 0.6f), new Vector2(0f, 80f), 0.5f, 5f, 3f, _liquid, gravity: 1100f);
                 }
             }
         }
@@ -73,7 +78,7 @@ public partial class OctopusNode : Node2D
             for (int i = 0; i < 7; i++)
             {
                 float k = (_time * 2.5f + i * 0.14f) % 1f;
-                Toon.Circle(this, new Vector2(-90f + i * 30f, -6f - k * 40f), 6f + 8f * k, Palette.AcidFoam with { A = 1f - k }, 2.5f);
+                Toon.Circle(this, new Vector2(-90f + i * 30f, -6f - k * 40f), 6f + 8f * k, _foam with { A = 1f - k }, 2.5f);
             }
 
             float beat = 1f + 0.18f * MathF.Abs(MathF.Sin(_time * 9f));
@@ -95,12 +100,12 @@ public partial class OctopusNode : Node2D
             float rx = 104f + k * 54f;
             float ry = 10f + k * 6f;
             Toon.EllipsePoints(ripPts, new Vector2(0f, 18f), new Vector2(rx, ry));
-            Toon.Closed(this, ripPts, Palette.AcidFoam with { A = (1f - k) * 0.55f * h }, 2.2f - k * 1.1f);
+            Toon.Closed(this, ripPts, _foam with { A = (1f - k) * 0.55f * h }, 2.2f - k * 1.1f);
         }
         foreach (float tx in TentacleX)
         {
             Toon.EllipsePoints(tRip, new Vector2(tx, 20f), new Vector2(20f + ripPulse * 6f, 4.5f));
-            Toon.Closed(this, tRip, Palette.AcidFoam with { A = 0.42f * h }, 1.6f);
+            Toon.Closed(this, tRip, _foam with { A = 0.42f * h }, 1.6f);
         }
 
         // Smooth tapered tentacles curling naturally into integrated spiral tips.

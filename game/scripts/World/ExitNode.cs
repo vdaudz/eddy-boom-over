@@ -7,7 +7,9 @@ namespace EddyBoomOver.Game.World;
 /// <summary>Stone-arched cave mouth with mossy overhang + weathered wooden "EXIT ->" sign (spec 008).</summary>
 public partial class ExitNode : Node2D, IBakedArt
 {
-    public static ExitNode Create(Vector2 feet) => new() { Position = feet, Name = "Exit", ZIndex = 0 };
+    private bool _mossy = true;
+
+    public static ExitNode Create(Vector2 feet, bool mossy) => new() { _mossy = mossy, Position = feet, Name = "Exit", ZIndex = 0 };
 
     /// <summary>PF-13: stone arch, moss drapes and the EXIT sign, with a wide margin.</summary>
     public void CollectArtRects(List<Aabb> into) => into.Add(new Aabb(Position.X - 280f, Position.Y - 420f, 600f, 500f));
@@ -21,7 +23,7 @@ public partial class ExitNode : Node2D, IBakedArt
         {
             float a = Mathf.Pi + Mathf.Pi * (i + 0.5f) / archStones;
             var pos = center + new Vector2(Mathf.Cos(a) * 126f, Mathf.Sin(a) * 176f);
-            var col = i % 2 == 0 ? Palette.StoneWarm : Palette.StoneCool;
+            var col = _mossy ? (i % 2 == 0 ? Palette.StoneWarm : Palette.StoneCool) : (i % 2 == 0 ? PlatformNode.SandLight : PlatformNode.SandMid);
             Toon.ShadedEllipse(this, pos, new Vector2(28f, 22f), col, 4f, a + Mathf.Pi * 0.5f, shade: 0.28f);
         }
 
@@ -38,8 +40,8 @@ public partial class ExitNode : Node2D, IBakedArt
         Toon.Poly(this, cave.Select(p => center + (p - center) * 0.45f).ToArray(), new Color("050408"), 0f);
 
         // Hanging moss drapes at the top of the cave arch.
-        Toon.MossClump(this, center + new Vector2(-36f, -184f), 64f, 22f, Palette.MossLush, Palette.MossDeep, Palette.MossHighlight, 2.5f);
-        Toon.MossClump(this, center + new Vector2(32f, -182f), 58f, 20f, Palette.MossLush, Palette.MossDeep, Palette.MossHighlight, 2.5f);
+        if (_mossy) Toon.MossClump(this, center + new Vector2(-36f, -184f), 64f, 22f, Palette.MossLush, Palette.MossDeep, Palette.MossHighlight, 2.5f);
+        if (_mossy) Toon.MossClump(this, center + new Vector2(32f, -182f), 58f, 20f, Palette.MossLush, Palette.MossDeep, Palette.MossHighlight, 2.5f);
 
         // Weathered wooden EXIT arrow sign with grain and nails.
         Toon.Stroke(this, new Vector2(-60f, 0f), new Vector2(-60f, -150f), 11f, Palette.WoodDark, 4f);

@@ -29,7 +29,12 @@ public partial class GameFlow : Node
 
         if (_world.IsComplete)
         {
-            if (_world.CompleteFor > 1f && Godot.Input.IsActionJustPressed(ActionNames.Jump)) Restart(tree);
+            if (_world.CompleteFor > 1f && Godot.Input.IsActionJustPressed(ActionNames.Jump))
+            {
+                LevelSession.Advance();
+                Restart(tree);
+            }
+
             return;
         }
 

@@ -23,12 +23,14 @@ public static class SwampSlice
             Bounds = new Aabb(0f, 0f, 7200f, 2300f),
             PlayerSpawn = new Vector2(180f, GroundY),
             Exit = new Vector2(6750f, 1550f),
+            MagicSpot = new Vector2(850f, 750f),
         };
 
         // --- Solid ground & rock ---
         Stone(l, -200f, 0f, 200f, 2300f);          // left wall
         Stone(l, 0f, GroundY, 1300f, 800f);         // A: start meadow
         Stone(l, 700f, 1100f, 450f, 110f);          // A: floating ledge (ladder)
+        Stone(l, 720f, 810f, 240f, 70f);            // A: detour, magic item above the ledge (spec 012)
         Stone(l, 2500f, GroundY, 600f, 800f);       // C: rock pillar
         Stone(l, 3900f, 1100f, 800f, 1200f);        // D: high cliff
         Stone(l, 4700f, 1550f, 2500f, 750f);        // E: lowland
@@ -37,6 +39,7 @@ public static class SwampSlice
 
         // --- Wooden scaffolds (one-way) ---
         Wood(l, 1150f, 1100f, 70f);                 // ladder cap
+        Wood(l, 550f, 970f, 100f);                  // A: step to the detour
         Wood(l, 3200f, 1380f, 260f);                // C: scaffold 1
         Wood(l, 3560f, 1240f, 260f);                // C: scaffold 2
         Wood(l, 5370f, 900f, 60f);                  // E: rope cap
@@ -73,6 +76,7 @@ public static class SwampSlice
         Kittens(l, TrailBuilder.Line(new(280f, 1440f), new(580f, 1440f), 4));
         Kittens(l, TrailBuilder.Arc(new(680f, 1440f), new(1120f, 1440f), 170f, 6));
         Kittens(l, TrailBuilder.Line(new(820f, 1040f), new(1100f, 1040f), 4));
+        Kittens(l, TrailBuilder.Arc(new(600f, 900f), new(740f, 760f), 50f, 3));
         var bridgeXs = TrailBuilder.Line(new(1380f, 0f), new(2420f, 0f), 10).Select(p => p.X);
         Kittens(l, bridgeXs.Select(x => new Vector2(x, bridge.SurfaceY(x) - 70f)));
         Kittens(l, TrailBuilder.Line(new(2640f, 1440f), new(2900f, 1440f), 3));

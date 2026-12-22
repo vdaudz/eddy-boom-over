@@ -21,6 +21,8 @@ godot --headless --path game -- --selftest           # scénarios in-engine (exi
 godot --path game                                    # jouer
 godot --path game -- --screenshots=$PWD/artifacts/screenshots   # captures pour les PR
 godot --path game -- --fxshots=$PWD/artifacts/fx                # gros plans persos/effets (spec 007)
+godot --path game -- --level=P-1                                 # démarrer sur un niveau (1-1, P-1)
+godot --path game -- --magicshots=$PWD/artifacts/magic           # captures magie ; ajouter --level=P-1 pour la plage
 godot --path game -- --fx=low                                    # effets allégés (défaut sur ARM / Raspberry Pi)
 godot --path game -- --perfbench=$PWD/artifacts/perf/run.txt    # parcours démo : fps réels, ralenti, CPU, allocations (spec 011)
 godot --path game -- --perfdiag                                  # coût de chaque couche (temps réel, GPU, appels de dessin)

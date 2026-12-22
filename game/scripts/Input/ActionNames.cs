@@ -16,6 +16,7 @@ public static class ActionNames
     public static readonly StringName Jump = GameActions.Jump;
     public static readonly StringName Attack = GameActions.Attack;
     public static readonly StringName Defuse = GameActions.Defuse;
+    public static readonly StringName Magic = GameActions.Magic;
     public static readonly StringName Pause = GameActions.Pause;
     public static readonly StringName Restart = GameActions.Restart;
     public static readonly StringName Quit = GameActions.Quit;

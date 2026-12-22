@@ -6,6 +6,7 @@ using EddyBoomOver.Core.Geometry;
 using Aabb = EddyBoomOver.Core.Geometry.Aabb;
 using EddyBoomOver.Core.Input;
 using EddyBoomOver.Core.Level;
+using EddyBoomOver.Core.Magic;
 using EddyBoomOver.Core.Progress;
 using EddyBoomOver.Core.Timing;
 using EddyBoomOver.Game.Actors;
@@ -59,10 +60,10 @@ public partial class GameWorld : Node2D
     {
         ProcessMode = ProcessModeEnum.Pausable;
         _rng.Randomize();
-        Layout = SwampSlice.Create();
+        Layout = LevelCatalog.Create(LevelSession.Current);
 
-        AddChild(new BackgroundNode { Name = "Background" });
-        _n = LevelBuilder.Build(this, Layout);
+        AddChild(new BackgroundNode { Name = "Background", Theme = Layout.Theme });
+        _n = LevelBuilder.Build(this, Layout, MagicTable.PickItem(_rng.Randf()));
 
         Player = new PlayerNode { Position = Layout.PlayerSpawn.ToGodot() };
         AddChild(Player);
@@ -84,7 +85,7 @@ public partial class GameWorld : Node2D
         CameraLogic.Snap(Player.Center, 1);
         _camera.Position = CameraLogic.Position.ToGodot();
 
-        AddChild(new SwampAtmosphereLayer());
+        AddChild(new SwampAtmosphereLayer { Swamp = Layout.Theme == LevelTheme.Swamp });
         AddChild(new Hud(this));
         AddChild(new GameFlow(this));
         DevDirector.AttachIfRequested(this);
@@ -131,12 +132,17 @@ public partial class GameWorld : Node2D
         foreach (var o in _n.Octopuses) o.Tick(dt);
         foreach (var t in _n.Tnts) t.Tick(dt);
 
+        TickGrenadiers(dt, feet, alive);
+        UpdateMagic(dt, alive);
+        alive &= !Lives.IsDead;
+
         Player.Tick(dt, CanClimb(Player.Center));
 
         if (alive)
         {
             HandleSwing();
             HandleDefuse();
+            HandleMagic();
             HandleHazards();
             HandlePickups();
             HandleCheckpoints();
@@ -144,6 +150,7 @@ public partial class GameWorld : Node2D
         }
 
         HandleFlyingCats();
+        HandleGrenades();
         ResolveBlasts();
 
         if (IsComplete) CompleteFor += dt;
@@ -158,6 +165,7 @@ public partial class GameWorld : Node2D
         var swing = Player.Swing;
         if (!swing.IsHitboxActive) return;
         var box = SwingAction.Hitbox(Player.Feet, Player.Facing);
+        SwingAtGrenades(swing, box);
 
         foreach (var cat in _n.Cats)
         {
@@ -232,7 +240,7 @@ public partial class GameWorld : Node2D
             if (o.Model.IsLethal && hurt.Overlaps(o.Model.GrabZone)) Kill(DeathCause.Octopus);
 
         foreach (var pit in Layout.ToxicPits)
-            if (pit.Rect.ContainsX(feet.X) && feet.Y > pit.SurfaceY + 12f) Kill(DeathCause.Toxic);
+            if (pit.Rect.ContainsX(feet.X) && feet.Y > pit.SurfaceY + 12f) Kill(Layout.Theme == LevelTheme.Beach ? DeathCause.Drowned : DeathCause.Toxic);
 
         if (feet.Y > Layout.KillY) Kill(DeathCause.Fall);
     }
@@ -312,7 +320,7 @@ public partial class GameWorld : Node2D
         bool any = true;
         while (any)
         {
-            any = false;
+            any = ResolveGrenadeBlasts();
             foreach (var cat in _n.Cats)
             {
                 if (cat.Model.State != BombCatState.Exploded || cat.Blasted) continue;
@@ -336,17 +344,21 @@ public partial class GameWorld : Node2D
         var at = blast.Center.ToGodot();
         _fx.AddChild(ExplosionFx.Create(at, blast.Radius, word, catFace: debris == Palette.CatPurple));
         _fx.Explosion(at, blast.Radius, debris);
-        // Acid splash when the blast goes off just above a toxic pit.
+        bool sea = Layout.Theme == LevelTheme.Beach;
+        var liquid = sea ? SeaNode.Surface : Palette.Acid;
+        var foam = sea ? SeaNode.Foam : Palette.AcidFoam;
+        // Splash when the blast goes off just above a toxic pit.
         foreach (var pit in Layout.ToxicPits)
         {
             if (!pit.Rect.ContainsX(at.X) || pit.SurfaceY < at.Y - 40f || pit.SurfaceY - at.Y > blast.Radius * 2f) continue;
-            for (int i = -2; i <= 2; i++) _fx.Drops(new Vector2(at.X + i * blast.Radius * 0.35f, pit.SurfaceY), i % 2 == 0 ? Palette.Acid : Palette.AcidFoam, 5, 1.1f, 0.45f);
-            _fx.Ring(new Vector2(at.X, pit.SurfaceY), 40f, blast.Radius * 1.6f, Palette.AcidFoam with { A = 0.85f }, 9f, 0.5f);
+            for (int i = -2; i <= 2; i++) _fx.Drops(new Vector2(at.X + i * blast.Radius * 0.35f, pit.SurfaceY), i % 2 == 0 ? liquid : foam, 5, 1.1f, 0.45f);
+            _fx.Ring(new Vector2(at.X, pit.SurfaceY), 40f, blast.Radius * 1.6f, foam with { A = 0.85f }, 9f, 0.5f);
         }
 
         Shake(0.8f, 0.06f);
         if (!Lives.IsDead && !IsComplete && blast.Hits(Player.Hurtbox)) Kill(DeathCause.Explosion);
         foreach (var cat in _n.Cats) if (cat.Model.IsArmed && blast.Hits(cat.Model.Bounds)) cat.Model.Explode();
+        foreach (var g in _n.Grenadiers) if (blast.Hits(g.Model.Bounds)) DestroyGrenadier(g);
         foreach (var tnt in _n.Tnts) if (blast.Hits(tnt.Model.Bounds)) tnt.Model.CatchBlast();
         foreach (var ch in _n.Chompers)
             if (blast.Hits(ch.Model.Bounds) && ch.Model.Destroy())
@@ -357,23 +369,21 @@ public partial class GameWorld : Node2D
 
     public bool Kill(DeathCause cause)
     {
-        if (IsComplete || !Lives.Kill(cause)) return false;
+        if (IsComplete || Magic.Protects(cause) || !Lives.Kill(cause)) return false;
         Player.Die(cause);
         CurrentGag = DeathGags.Pick(cause, _rng.RandiRange(0, 1000) + _gagSeed++);
         var at = Player.GlobalPosition;
         switch (cause)
         {
-            case DeathCause.Toxic:
-                _fx.Drops(at, Palette.Acid, 16, 1f);
-                _fx.Drops(at, Palette.AcidFoam, 6, 0.7f);
-                _fx.Ring(at, 20f, 110f, Palette.AcidFoam, 8f, 0.35f);
+            case DeathCause.Toxic or DeathCause.Drowned:
+                Splash(at, 16);
                 break;
             case DeathCause.Chomped:
                 _fx.Impact(at + new Vector2(0f, -50f), new Vector2(0f, -1f), Palette.Plant, 1.2f);
                 _fx.Dust(at, 8);
                 break;
             case DeathCause.Octopus:
-                _fx.Drops(at + new Vector2(0f, 20f), Palette.Acid, 12, 0.9f);
+                Splash(at + new Vector2(0f, 20f), 12);
                 _fx.Impact(at + new Vector2(0f, -50f), new Vector2(0f, -1f), Palette.Octopus, 1f);
                 break;
         }
@@ -385,6 +395,7 @@ public partial class GameWorld : Node2D
     private void RespawnPlayer()
     {
         foreach (var cat in _n.Cats) cat.ResetToSpawn();
+        ResetGrenadiers();
         Player.Respawn(Lives.RespawnPoint.ToGodot());
         CurrentGag = null;
         CameraLogic.Snap(Player.Center, Player.Facing);
