@@ -9,11 +9,12 @@ public enum BuffCatEvent { None, FlexStarted, ChargeStarted, BatClanged, Stomped
 
 public sealed record BuffCatTuning
 {
-    public float PatrolSpeed { get; init; } = 85f;
-    public float ChargeSpeed { get; init; } = 380f;
+    // Slowed down after the level 2 playtest (spec 015, PT-03).
+    public float PatrolSpeed { get; init; } = 70f;
+    public float ChargeSpeed { get; init; } = 270f;
     public float DetectRadius { get; init; } = 380f;
     public float DetectHeight { get; init; } = 140f;
-    public float FlexDuration { get; init; } = 0.65f;
+    public float FlexDuration { get; init; } = 0.85f;
     public float MaxChargeDuration { get; init; } = 1.4f;
     public float RecoverDuration { get; init; } = 1.0f;
     public float DazedDuration { get; init; } = 1.4f;

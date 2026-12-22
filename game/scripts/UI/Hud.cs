@@ -116,8 +116,12 @@ public partial class Hud : CanvasLayer
         private void DrawLives(Vector2 at)
         {
             var hearts = HudFormatter.Hearts(_w.Lives.Lives, _w.Lives.MaxLives);
+            // Bonus lives (PT-05): tighten the row so up to 9 heads stay in the corner.
+            bool crowded = hearts.Length > 5;
+            float step = crowded ? 50f : 68f;
+            float radius = crowded ? 20f : 26f;
             for (int i = 0; i < hearts.Length; i++)
-                CatHead(at + new Vector2(30f + i * 68f, 34f), 26f, hearts[i] ? Palette.Heart : new Color("4d4a4c"));
+                CatHead(at + new Vector2(30f + i * step, 34f), radius, hearts[i] ? Palette.Heart : new Color("4d4a4c"));
         }
 
         private void CatHead(Vector2 c, float r, Color fill)
@@ -296,8 +300,10 @@ public partial class Hud : CanvasLayer
             }
             CatHead(new Vector2(r.Position.X - 24f, r.Position.Y + 16f), 20f, Palette.White);
             CatHead(new Vector2(r.End.X + 24f, r.Position.Y + 16f), 20f, Palette.White);
-            if (boss.IsButtonArmed)
-                Toon.Text(this, new Vector2(cx, r.End.Y + 34f), "FONCE SUR LE BOUTON VERT DEFUSE !", 24, Palette.DefuseGreenBright, 6, HorizontalAlignment.Center, 720f);
+            // PT-06: always tell the player what to do next.
+            string hint = HudFormatter.BossHint(boss.State);
+            if (hint.Length > 0)
+                Toon.Text(this, new Vector2(cx, r.End.Y + 34f), hint, 24, boss.IsButtonArmed ? Palette.DefuseGreenBright : Palette.White, 6, HorizontalAlignment.Center, 900f);
         }
 
         private void Panel(Vector2 size)

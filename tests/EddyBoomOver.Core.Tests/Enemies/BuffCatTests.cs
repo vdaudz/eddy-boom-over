@@ -77,7 +77,8 @@ public class BuffCatTests
     {
         var cat = new BuffCat(new Vector2(500f, 1500f), 200f, 800f);
         cat.Update(Dt, new Vector2(700f, 1500f), true);
-        for (int i = 0; i < 45; i++) cat.Update(Dt, new Vector2(700f, 1500f), true);
+        int flexTicks = (int)MathF.Ceiling(cat.Tuning.FlexDuration / Dt) + 5;
+        for (int i = 0; i < flexTicks; i++) cat.Update(Dt, new Vector2(700f, 1500f), true);
         Assert.Equal(BuffCatState.Charging, cat.State);
 
         var ev = cat.OnBatHit(swingDir: 1);

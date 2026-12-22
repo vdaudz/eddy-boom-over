@@ -58,6 +58,10 @@ public sealed class BombCat
 
     public Aabb Bounds => Aabb.FromFeet(Position, BodySize);
 
+    /// <summary>Whole seconds left on a lit or flying fuse, rounded up (3, 2, 1); 0 otherwise (PT-02).</summary>
+    public int FuseSecondsLeft => State is BombCatState.FuseLit or BombCatState.Batted
+        ? (int)MathF.Ceiling(MathF.Max(0f, FuseRemaining)) : 0;
+
     /// <summary>Horizontal speed the host should apply while walking (0 when not walking).</summary>
     public float DesiredVelocityX => State switch
     {
@@ -76,11 +80,7 @@ public sealed class BombCat
                 if (Position.X <= PatrolMinX) Direction = 1;
                 else if (Position.X >= PatrolMaxX) Direction = -1;
                 if (playerAlive && Vector2.Distance(playerFeet, Position) <= Tuning.TriggerRadius)
-                {
-                    State = BombCatState.FuseLit;
-                    FuseRemaining = Tuning.FuseDuration;
-                    return BombCatEvent.FuseLit;
-                }
+                    return LightFuse();
                 return BombCatEvent.None;
 
             case BombCatState.FuseLit:
@@ -98,6 +98,12 @@ public sealed class BombCat
                 return BombCatEvent.None;
         }
     }
+
+    /// <summary>
+    /// The player touched the cat (PT-01): touching never explodes it, it only lights the fuse of a patrolling cat.
+    /// </summary>
+    public BombCatEvent NotifyPlayerContact() =>
+        State == BombCatState.Patrolling ? LightFuse() : BombCatEvent.None;
 
     /// <summary>Called when hit by the bat. Returns true if the cat got launched.</summary>
     public bool TryBat(int direction)
@@ -148,6 +154,13 @@ public sealed class BombCat
         BattedTime = 0f;
         Direction = 1;
         return true;
+    }
+
+    private BombCatEvent LightFuse()
+    {
+        State = BombCatState.FuseLit;
+        FuseRemaining = Tuning.FuseDuration;
+        return BombCatEvent.FuseLit;
     }
 
     private BombCatEvent TickFuse(float dt)

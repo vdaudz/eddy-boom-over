@@ -35,5 +35,6 @@ Chaque feature du jeu naît d'une **spec** avant d'avoir du code. Le cycle :
 | 012 | [Carte de progression](012-world-map/spec.md) | WM | 🚧 en cours |
 | 013 | [Ennemi Chat-Baraqué (abdos)](013-buff-cat/spec.md) | BC | 🚧 en cours |
 | 014 | [Niveau 2 « Enfer » & Boss Chat-Bombe Suprême](014-hell-level-boss/spec.md) | HL | 🚧 en cours |
+| 015 | [Retours de playtest du niveau 2](015-playtest-hell/spec.md) | PT | 🚧 en cours |
 
-Prochaines specs suggérées : 015 audio/SFX, 016 boss Gueule-Plante (1-B).
+Prochaines specs suggérées : 016 audio/SFX, 017 boss Gueule-Plante (1-B).

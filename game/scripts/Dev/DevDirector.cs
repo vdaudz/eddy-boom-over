@@ -265,6 +265,18 @@ public partial class DevDirector : Node
         await Ticks60(8);
         Check("HL-05 spring pad launches player", P.Feet.Y < pad.Position.Y - 80f, $"y={P.Feet.Y:0}");
 
+        // PT-01: landing right on a Chat-Bombe lights its fuse but does not blow up on contact.
+        var touched = Cat(0);
+        int deathsBefore = _w.Lives.DeathCount;
+        Teleport(touched.Model.Position.X, touched.Model.Position.Y, 1);
+        await Ticks60(6);
+        Check("PT-01 contact lights fuse without exploding",
+            touched.Model.State == BombCatState.FuseLit && _w.Lives.DeathCount == deathsBefore,
+            $"state={touched.Model.State} deaths={_w.Lives.DeathCount}");
+        Check("PT-02 countdown shown", touched.Model.FuseSecondsLeft == 3, $"secs={touched.Model.FuseSecondsLeft}");
+        await Until(() => touched.Model.State == BombCatState.Exploded || _w.Lives.IsDead, 5f);
+        await Alive();
+
         // BuffCat bat clang + stomp + blast defeat.
         var bc = _w.Nodes.BuffCats[0];
         Teleport(bc.Model.Position.X - 80f, bc.Model.Position.Y, 1);
