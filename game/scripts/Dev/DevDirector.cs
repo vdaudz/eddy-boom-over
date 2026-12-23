@@ -17,6 +17,7 @@ namespace EddyBoomOver.Game.Dev;
 ///   --selftest            in-engine integration scenarios, exit code 0/1 (CI)
 ///   --screenshots=DIR     scripted tour saving PNGs (docs, PR previews)
 ///   --fxshots=DIR         close-ups of characters and effects, frame by frame (spec 007)
+///   --charshots=DIR       close-ups and frame-by-frame strips of the characters of the level (spec 019; run with --fixed-fps 60)
 ///   --magicshots=DIR      magic items and, with --level=P-1, the beach level (specs 016 to 018)
 ///   --demo                scripted run through the level (use with --write-movie)
 ///   --magicreel           1-1 detour, then every main magic effect, forced (use with --write-movie)
@@ -49,6 +50,7 @@ public partial class DevDirector : Node
         else if (args.Contains("--selftest")) world.AddChild(new DevDirector(world, "selftest", ""));
         else if (args.FirstOrDefault(a => a.StartsWith("--screenshots=")) is { } s) world.AddChild(new DevDirector(world, "screenshots", s.Split('=', 2)[1]));
         else if (args.FirstOrDefault(a => a.StartsWith("--fxshots=")) is { } fxs) world.AddChild(new DevDirector(world, "fxshots", fxs.Split('=', 2)[1]));
+        else if (args.FirstOrDefault(a => a.StartsWith("--charshots=")) is { } cs) world.AddChild(new DevDirector(world, "charshots", cs.Split('=', 2)[1]));
         else if (args.FirstOrDefault(a => a.StartsWith("--magicshots=")) is { } ms) world.AddChild(new DevDirector(world, "magicshots", ms.Split('=', 2)[1]));
         else if (args.Contains("--demo")) world.AddChild(new DevDirector(world, "demo", ""));
         else if (args.Contains("--magicreel")) world.AddChild(new DevDirector(world, "magicreel", ""));
@@ -76,6 +78,7 @@ public partial class DevDirector : Node
             switch (_mode)
             {
                 case "selftest": await (_w.Layout.Theme == Core.Level.LevelTheme.Beach ? BeachSelfTest() : SelfTest()); break;
+                case "charshots": await CharacterShots(_arg); break;
                 case "magicshots": await MagicScreenshots(_arg); break;
                 case "selftest-hell": await SelfTestHell(); break;
                 case "screenshots": await Screenshots(_arg); break;
@@ -201,6 +204,7 @@ public partial class DevDirector : Node
 
         CheckBakedDecorAndSprites();
         await CheckSmoothJumpAnimation();
+        await CheckActorClock();
 
         await HoldUntil(Move(1f), () => false, 0.5f);
         Check("PM-01 runs right", P.Feet.X > l.PlayerSpawn.X + 150f, $"x={P.Feet.X:0}");
@@ -276,6 +280,7 @@ public partial class DevDirector : Node
         await Seconds(0.8f);
         Check("HL-01 hell layout loaded", l.Id == "2-1" && l.Theme == EddyBoomOver.Core.Level.LevelTheme.Hell);
         Check("HL-02 spawn on floor", P.IsOnFloor() && MathF.Abs(P.Feet.X - l.PlayerSpawn.X) < 5f, $"feet={P.Feet}");
+        await CheckActorClock();
 
         // Mushroom spring pad bounce.
         var pad = _w.Nodes.SpringPads[0];
@@ -410,6 +415,35 @@ public partial class DevDirector : Node
             $"frames={frames} changed={changed} ticks={ticks}");
         Release();
         await Until(P.IsOnFloor, 2f);
+    }
+
+    /// <summary>CP-11: every enemy animates on each rendered frame, and holds its pose while the hit-stop freezes the simulation.</summary>
+    private async Task CheckActorClock()
+    {
+        var actors = _w.FindChildren("*", "", true, false).OfType<IAnimatedActor>().ToArray();
+        var last = actors.Select(a => a.AnimTime).ToArray();
+        int still = 0;
+        for (int f = 0; f < 6; f++)
+        {
+            await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+            for (int i = 0; i < actors.Length; i++)
+            {
+                // The first frame only takes the reference: it may resume before or after the actors.
+                if (f > 0 && actors[i].AnimTime <= last[i]) still++;
+                last[i] = actors[i].AnimTime;
+            }
+        }
+
+        Check("CP-11 enemies animate every rendered frame", actors.Length > 0 && still == 0, $"actors={actors.Length} still={still}");
+
+        _w.SetPhysicsProcess(false);
+        ActorClock.Frozen = true;
+        await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+        var held = actors.Select(a => a.AnimTime).ToArray();
+        for (int f = 0; f < 4; f++) await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+        Check("CP-11 enemies hold their pose while frozen", actors.Select((a, i) => a.AnimTime == held[i]).All(same => same));
+        ActorClock.Frozen = false;
+        _w.SetPhysicsProcess(true);
     }
 
     /// <summary>PF-02: the frame right after a teleport already shows the camera at its destination.</summary>

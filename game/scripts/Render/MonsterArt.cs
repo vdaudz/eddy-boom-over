@@ -1,3 +1,4 @@
+using EddyBoomOver.Core.Fx;
 using Godot;
 
 namespace EddyBoomOver.Game.Render;
@@ -19,16 +20,16 @@ public static class MonsterArt
             float swing = MathF.Sin(step + (leg > 0 ? 0f : MathF.PI)) * 12f;
             float lift = MathF.Max(0f, MathF.Cos(step + (leg > 0 ? 0f : MathF.PI))) * (step == 0f ? 0f : 8f);
             var foot = new Vector2(leg * 15f + swing, -5f - lift);
-            Toon.Stroke(c, new Vector2(leg * 14f, -24f), foot, 13f, dark, 2.4f);
-            Toon.Ellipse(c, foot + new Vector2(6f, 0f), new Vector2(15f, 6.5f), Palette.InkSoft, 2.2f);
+            var fill = leg > 0 ? body.Darkened(0.12f) : dark;
+            Paint.Limb(c, new Vector2(leg * 14f, -26f), new Vector2(leg * 15.5f + swing * 0.6f + 3f, -15f - lift * 0.6f), foot, 15f, 12f, fill, CharacterMaterial.Leather, 2.4f);
+            Paint.Smooth(c, [foot + new Vector2(-8f, 1f), foot + new Vector2(-4f, -6f), foot + new Vector2(8f, -7f), foot + new Vector2(20f, -2f), foot + new Vector2(20f, 4.4f), foot + new Vector2(4f, 6f)],
+                Palette.InkSoft.Lightened(0.14f), CharacterMaterial.Leather, 2.2f, 0f, 0.4f);
         }
 
-        Toon.Stroke(c, new Vector2(-30f, -56f), handL, 11f, dark, 2.4f);
-        Toon.Circle(c, handL, 9f, dark, 2.4f);
+        Arm(c, new Vector2(-30f, -56f), handL, dark, -1f);
 
         // Pear-shaped lumpy body.
         Span<Vector2> blob = stackalloc Vector2[30];
-        Span<Vector2> shade = stackalloc Vector2[30];
         for (int i = 0; i < blob.Length; i++)
         {
             float a = Mathf.Tau * i / blob.Length;
@@ -36,36 +37,37 @@ public static class MonsterArt
             float rx = 37f + 7f * s + 2.2f * MathF.Sin(a * 5f + 1f);
             float ry = 45f + 1.8f * MathF.Sin(a * 4f) + (s < 0f ? breathe : 0f);
             blob[i] = new Vector2(MathF.Cos(a) * rx, -57f + s * ry);
-            shade[i] = new Vector2(-6f + MathF.Cos(a) * rx * 0.84f, -52f + s * ry * 0.84f);
         }
 
-        // Bristles.
+        // Bristles: tapered tufts swaying with the breath.
         for (int i = 0; i < 6; i++)
         {
-            float x = -20f + i * 7f;
-            c.DrawLine(new Vector2(x, -98f), new Vector2(x - 5f + i * 2f, -112f - 4f * (i % 2)), Palette.Ink, 2.2f, true);
+            float x = -20f + i * 7f, bend = MathF.Sin(time * 3.5f + i * 0.7f) * 1.4f;
+            var tip = new Vector2(x - 6f + i * 2.4f + bend, -108f - 4f * (i % 2));
+            Paint.Limb(c, [new(x, -96f), new((x + tip.X) * 0.5f + 0.6f, -102.5f), tip], 3.6f, 1.2f, Palette.InkSoft, CharacterMaterial.Fur, 0.6f);
         }
 
-        c.SpanColoredPolygon(blob, dark);
-        for (int i = 0; i < shade.Length; i++) shade[i] += new Vector2(10f, -7f);
-        c.SpanColoredPolygon(shade, body);
-        Toon.Closed(c, blob, Palette.Ink, 3f);
-        ReadOnlySpan<Vector2> warts = [new(-22f, -44f), new(-14f, -28f), new(-28f, -64f), new(18f, -24f)];
-        foreach (var w in warts)
-        {
-            c.DrawCircle(w, 4.2f, dark);
-            c.DrawArc(w, 4.2f, 0f, Mathf.Tau, 10, Palette.Ink with { A = 0.6f }, 1.4f, true);
-        }
+        Paint.Poly(c, blob, body, CharacterMaterial.Leather, 3f, 0.4f, 0.38f, 64f, new Vector2(0f, -57f));
+        // Paler belly and folds.
+        c.SpanColoredPolygon(Toon.EllipsePoints(stackalloc Vector2[20], new Vector2(7f, -27f), new Vector2(23f, 10f)), body.Lightened(0.24f) with { A = 0.45f });
+        Paint.Hatch(c, [new(-36f, -40f), new(-29f, -37f), new(-37f, -34f), new(-30f, -31.5f), new(33f, -30f), new(27f, -27f), new(-31f, -74f), new(-25f, -71f)], dark.Darkened(0.35f), 1.8f);
+
+        ReadOnlySpan<Vector2> warts = [new(-22f, -46f), new(-15f, -29f), new(-28f, -62f), new(20f, -24f), new(-19f, -90f), new(34f, -66f)];
+        ReadOnlySpan<float> sizes = [4.4f, 3.2f, 3f, 3.8f, 2.6f, 3f];
+        Paint.Discs(c, warts, sizes, 1.1f, Palette.Ink with { A = 0.6f });
+        Paint.Discs(c, warts, sizes, 0f, dark);
+        Span<Vector2> lit = stackalloc Vector2[6];
+        for (int i = 0; i < lit.Length; i++) lit[i] = warts[i] + new Vector2(-0.8f, -1f);
+        Paint.Discs(c, lit, sizes, -1.6f, body.Lightened(0.3f));
 
         // Mouth with an underbite.
         var m = new Vector2(12f, -46f);
         float open = 5f + 15f * mouth;
-        Span<Vector2> lips = stackalloc Vector2[16];
-        Toon.EllipsePoints(lips, m, new Vector2(24f, open));
-        Toon.Poly(c, lips, Palette.Mouth, 2.6f);
-        if (mouth > 0.4f) c.DrawCircle(m + new Vector2(2f, open * 0.45f), open * 0.42f, Palette.Pink);
-        Toon.Poly(c, [m + new Vector2(-15f, open * 0.6f), m + new Vector2(-10f, -open * 0.5f - 4f), m + new Vector2(-4f, open * 0.8f)], Palette.White, 2f);
-        Toon.Poly(c, [m + new Vector2(10f, open * 0.75f), m + new Vector2(14f, -open * 0.3f - 2f), m + new Vector2(19f, open * 0.4f)], Palette.White, 2f);
+        Paint.Blob(c, m, new Vector2(24f, open), Palette.Mouth, CharacterMaterial.Slick, 2.6f, 0f, 0.4f);
+        float tongue = Mathf.Clamp((mouth - 0.25f) * 3f, 0f, 1f);
+        if (tongue > 0.02f) c.SpanColoredPolygon(Toon.EllipsePoints(stackalloc Vector2[14], m + new Vector2(2f, open * 0.5f), new Vector2(open * 0.62f, open * 0.36f) * tongue), Palette.Pink);
+        Paint.Poly(c, [m + new Vector2(-15f, open * 0.6f), m + new Vector2(-13.4f, -open * 0.1f - 1f), m + new Vector2(-10f, -open * 0.5f - 4f), m + new Vector2(-6.6f, 0f), m + new Vector2(-4f, open * 0.8f)], new Color("f6ecd0"), CharacterMaterial.Horn, 2f, Mathf.Pi / 2f, 0.16f);
+        Paint.Poly(c, [m + new Vector2(10f, open * 0.75f), m + new Vector2(14f, -open * 0.3f - 2f), m + new Vector2(19f, open * 0.4f)], new Color("f6ecd0"), CharacterMaterial.Horn, 2f, Mathf.Pi / 2f, 0.16f);
 
         // One big eye, one small.
         var big = new Vector2(18f, -80f);
@@ -79,13 +81,39 @@ public static class MonsterArt
         }
         else
         {
-            Toon.Eye(c, small, 9.5f, look, Palette.CatEye, 0.36f);
-            Toon.Eye(c, big, 14f, look, Palette.CatEye, 0.36f);
-            c.DrawLine(big + new Vector2(-15f, -9f), big + new Vector2(12f, -16f + 6f * (1f - mouth)), Palette.Ink, 4f, true);
+            float cycle = (time * 0.27f) % 1f;
+            float eyelid = cycle < 0.95f || mouth > 0.6f ? 1f : MathF.Abs(cycle - 0.975f) / 0.025f;
+            Eye(c, small, 9.5f, look, eyelid, body);
+            Eye(c, big, 14f, look, eyelid, body);
+            Paint.Limb(c, [big + new Vector2(-15f, -9f), big + new Vector2(-1f, -14f + 3f * (1f - mouth)), big + new Vector2(13f, -16f + 6f * (1f - mouth))], 5.4f, 3.4f, Palette.InkSoft, CharacterMaterial.Fur, 0.8f);
         }
 
-        Toon.Stroke(c, new Vector2(28f, -52f), handR, 11f, body, 2.4f);
-        Toon.Circle(c, handR, 9.5f, body, 2.4f);
+        Arm(c, new Vector2(28f, -52f), handR, body, 1f);
+    }
+
+    private static void Arm(CanvasItem c, Vector2 shoulder, Vector2 hand, Color fill, float bend)
+    {
+        var elbow = Paint.Elbow(shoulder, hand, 17f, -bend);
+        Paint.Limb(c, shoulder, elbow, hand, 12.5f, 10f, fill, CharacterMaterial.Leather, 2.4f);
+        // Mitten with two stubby fingers and a thumb line.
+        var d = (hand - elbow).Normalized();
+        var n = d.Orthogonal();
+        Paint.Blob(c, hand, new Vector2(10f, 9f), fill, CharacterMaterial.Leather, 2.4f, d.Angle(), 0.36f);
+        Paint.Hatch(c, [hand + d * 9f + n * 2.4f, hand + d * 4f + n * 2f, hand + d * 9f - n * 2.4f, hand + d * 4f - n * 2f], Palette.Ink with { A = 0.8f }, 1.6f);
+    }
+
+    private static void Eye(CanvasItem c, Vector2 at, float r, Vector2 look, float open, Color lid)
+    {
+        Paint.Oval(c, at, new Vector2(r, r), open < 0.15f ? lid.Darkened(0.12f) : Palette.CatEye, 2.5f);
+        if (open < 0.15f)
+        {
+            c.DrawLine(at + new Vector2(-r * 0.8f, 1f), at + new Vector2(r * 0.8f, 1f), Palette.Ink, 2.4f, true);
+            return;
+        }
+
+        var pupil = at + look.LimitLength(1f) * r * 0.42f;
+        c.SpanColoredPolygon(Toon.EllipsePoints(stackalloc Vector2[14], pupil, new Vector2(r * 0.36f, r * 0.36f * open)), Palette.Ink);
+        c.DrawCircle(pupil + new Vector2(-r * 0.12f, -r * 0.14f * open), r * 0.13f, Palette.White);
     }
 
     /// <summary>Pineapple grenade centred on (0,0) in the current transform.</summary>

@@ -1,3 +1,4 @@
+using EddyBoomOver.Core.Animation;
 using EddyBoomOver.Core.Enemies;
 using EddyBoomOver.Core.Fx;
 using EddyBoomOver.Core.Level;
@@ -10,7 +11,7 @@ using NVec = System.Numerics.Vector2;
 namespace EddyBoomOver.Game.Actors;
 
 /// <summary>Chat-Bombe: purple cat with a fuse on its head (spec 002).</summary>
-public partial class BombCatNode : CharacterBody2D
+public partial class BombCatNode : CharacterBody2D, IAnimatedActor
 {
     /// <summary>Local-space area covered by the drawing, for off-screen culling (PF-05). Body, tail, fuse sparks.</summary>
     private GroundProbe _ground = null!;
@@ -21,6 +22,15 @@ public partial class BombCatNode : CharacterBody2D
     private float _time;
     private float _spin;
     private float _happy;
+    // Animation state, advanced once per rendered frame (CP-11). Clocks are accumulated, so a change of pace never skips a step.
+    private float _anim, _trot, _hopPhase, _wag;
+    private float _panic;       // 0 calm, 1 fuse lit
+    private float _stride;      // 0 standing, 1 walking
+    private float _rest;        // 0, 1 sitting happy once defused
+    private float _hop;
+    private Vector2 _look = Vector2.Right;
+    private readonly TurnAround _turn = new();
+    private readonly FollowThrough _tail = new(2.4f, 0.3f, 0.035f, 9f);
     private float _fxClock;
     private float _heartClock;
     private readonly RateEmitter _sparks = new(), _flames = new(), _smoke = new(), _trailSparks = new(), _dust = new();
@@ -53,6 +63,8 @@ public partial class BombCatNode : CharacterBody2D
         FloorSnapLength = 10f;
         _ground = new GroundProbe(new Vector2(0f, -20f));
         AddChild(_ground);
+        Paint.Setup(this);
+        _turn.Update(0f, Dir, instant: true);
         AddChild(new CollisionShape2D
         {
             Shape = new RectangleShape2D { Size = new Vector2(BombCat.BodySize.X - 8f, BombCat.BodySize.Y - 6f) },
@@ -82,7 +94,6 @@ public partial class BombCatNode : CharacterBody2D
             {
                 if (Model.BattedTime <= dt + 0.0001f) Velocity = Model.LaunchVelocity.ToGodot();
                 Velocity += new Vector2(0f, Gravity * 0.8f * dt);
-                _spin += dt * 14f * Model.Direction;
                 MoveAndSlide();
                 if (GetSlideCollisionCount() > 0) Model.NotifyImpact();
                 break;
@@ -98,7 +109,6 @@ public partial class BombCatNode : CharacterBody2D
                 break;
         }
 
-        if (Model.State == BombCatState.Defused) _happy = MathF.Min(1f, _happy + dt * 3f);
         Model.SyncPosition(GlobalPosition.ToNumerics());
         EmitFx(dt);
         return ev;
@@ -122,20 +132,12 @@ public partial class BombCatNode : CharacterBody2D
     private float Urgency => Lit ? 1f - Model.FuseRatio : 0f;
     private int Dir => Model.Direction == 0 ? (LookTarget.X < GlobalPosition.X ? -1 : 1) : Model.Direction;
 
-    /// <summary>Vertical hop of the body above the feet (animation only).</summary>
-    private float Hop => Model.State switch
-    {
-        BombCatState.FuseLit => MathF.Abs(MathF.Sin(_time * 14f)) * 9f,
-        BombCatState.Defused or BombCatState.Batted => 0f,
-        _ => MathF.Abs(MathF.Sin(_time * 6f)) * 3f,
-    };
-
     private float FuseLength => Lit ? 6f + 26f * Model.FuseRatio : (Model.State == BombCatState.Defused ? 7f : 32f);
 
     /// <summary>Fuse tip in body space (origin = body center, facing right) perched atop the cat's head.</summary>
     private Vector2 FuseTipLocal => new Vector2(15f, -31f) + new Vector2(FuseLength * 0.16f, -FuseLength * 0.85f);
 
-    private Vector2 BodyCenter => new(0f, -28f - Hop);
+    private Vector2 BodyCenter => new(0f, -28f - _hop);
 
     private void EmitFx(float dt)
     {
@@ -187,169 +189,98 @@ public partial class BombCatNode : CharacterBody2D
 
     /// <summary>Redraw at most once per rendered frame (spec 011, PF-18): a redraw queued from a physics tick runs at the end of
     /// that tick, so a slow frame catching up 4 ticks used to rebuild the drawing 4 times.</summary>
-    public override void _Process(double delta) => OnScreen.RedrawIfVisible(this, CullBounds);
+    public override void _Process(double delta)
+    {
+        Animate(ActorClock.Step(delta));
+        OnScreen.RedrawIfVisible(this, CullBounds);
+    }
+
+    public float AnimTime => _anim;
+
+    private void Animate(float dt)
+    {
+        if (dt <= 0f) return;
+        bool defused = Model.State == BombCatState.Defused, batted = Model.State == BombCatState.Batted;
+        _anim += dt;
+        _panic = Damp.To(_panic, Lit ? 1f : 0f, 16f, dt);
+        _rest = Damp.To(_rest, defused ? 1f : 0f, 10f, dt);
+        _stride = Damp.To(_stride, batted ? 0f : Damp.Step(5f, 70f, MathF.Abs(Velocity.X)), 14f, dt);
+        _happy = Damp.To(_happy, defused ? 1f : 0f, 6f, dt);
+        _trot += dt * Mathf.Lerp(11f, 24f, _panic);
+        _hopPhase += dt * Mathf.Lerp(6f, 14f, _panic);
+        _wag += dt * Mathf.Lerp(5f, 18f, _panic);
+        _hop = Damp.To(_hop, defused || batted ? 0f : MathF.Abs(MathF.Sin(_hopPhase)) * Mathf.Lerp(2.5f, 9f, _panic), 40f, dt);
+        if (batted) _spin += dt * 14f * Model.Direction;
+        _turn.Update(dt, Dir, instant: batted);
+        _tail.Update(dt, new NVec(Velocity.X * Dir, Velocity.Y * 0.4f));
+        var look = (new Vector2(LookTarget.X, LookTarget.Y - 50f) - GlobalPosition).Normalized() * new Vector2(Dir, 1f);
+        _look = _look.Lerp(look, 1f - MathF.Exp(-14f * dt));
+    }
 
     public override void _Draw()
     {
         var m = Model;
-        int dir = Dir;
         bool lit = Lit;
         bool defused = m.State == BombCatState.Defused;
         bool batted = m.State == BombCatState.Batted;
         float urgency = Urgency;
-        float flash = lit && MathF.Sin(_time * (10f + 30f * urgency)) > 0.2f ? 0.25f + 0.5f * urgency : 0f;
+        // Warning glow: a soft pulse getting faster and stronger, instead of an on / off blink.
+        float pulse = 0.5f + 0.5f * MathF.Sin(_time * (10f + 30f * urgency));
+        float flash = lit ? pulse * pulse * (0.25f + 0.5f * urgency) : 0f;
         var body = Palette.CatLavender.Lerp(Palette.TntRed, flash);
         var dark = Palette.CatLavenderDark.Lerp(Palette.TntRed.Darkened(0.32f), flash);
         var light = Palette.CatLavenderLight.Lerp(Palette.Explosion, flash);
         float swell = 1f + 0.10f * urgency;
-        float inkW = 2.2f;
+        const float ink = 2.2f;
 
         if (_groundBelow is { } gd && gd < 300f)
         {
-            float h = Mathf.Clamp((gd + Hop) / 300f, 0f, 1f);
+            float h = Mathf.Clamp((gd + _hop) / 300f, 0f, 1f);
             Toon.GroundShadow(this, new Vector2(0f, MathF.Max(0f, gd) + 2f), 42f * (1f - 0.5f * h), 0.36f * (1f - 0.7f * h));
         }
 
-        float bounce = defused ? 0.02f * MathF.Sin(_time * 8f) : lit ? 0.07f * MathF.Sin(_time * 28f) : 0.04f * MathF.Sin(_time * 10f);
-        if (batted) bounce = 0f;
-        var jitter = new Vector2(MathF.Sin(_time * 91f), MathF.Cos(_time * 77f)) * 2.2f * urgency * urgency;
-        DrawSetTransform(BodyCenter + jitter + new Vector2(0f, 26f * bounce), batted ? _spin : 0f, new Vector2(dir * swell * (1f + bounce), swell * (1f - bounce)));
+        float bounce = batted ? 0f : Mathf.Lerp(0.035f * MathF.Sin(_hopPhase * 2f - 0.6f), 0.02f * MathF.Sin(_anim * 5f), _rest) * (1f + _panic);
+        var jitter = new Vector2(MathF.Sin(_anim * 91f), MathF.Cos(_anim * 77f)) * 2.2f * urgency * urgency;
+        DrawSetTransform(BodyCenter + jitter + new Vector2(0f, 26f * bounce), batted ? _spin : 0f, new Vector2(_turn.ScaleX * swell * (1f + bounce), swell * (1f - bounce)));
 
-        float trotSpeed = lit ? 24f : 11f;
-        float ph = _time * trotSpeed;
-
-        // --- Curved S-shaped expressive cat tail ---
-        float wag = MathF.Sin(_time * (lit ? 18f : 5f)) * (lit ? 7f : 9f);
+        // --- S-shaped tail: wags, puffs up in panic, and trails behind the body ---
+        float wag = MathF.Sin(_wag) * Mathf.Lerp(8f, 6f, _panic);
+        float late = MathF.Sin(_wag - 1.1f) * Mathf.Lerp(9f, 7f, _panic);
+        var drag = new Vector2(_tail.Offset.X, _tail.Offset.Y);
         var tail = Toon.Cubic(stackalloc Vector2[11],
-            new(-24f, 4f),
-            new(-42f, 2f),
-            new(-38f + wag, -20f),
-            new(-48f + wag * 1.2f, -26f - (lit ? 6f : 0f)));
-        Toon.TaperedStroke(this, tail, 8.2f, 3.6f, body, light, dark, inkW * 0.9f);
-        DrawLine(tail[3] + new Vector2(-3f, 0f), tail[3] + new Vector2(3f, 0f), dark, 2.2f, true);
-        DrawLine(tail[6] + new Vector2(-2.5f, 0f), tail[6] + new Vector2(2.5f, 0f), dark, 2.0f, true);
-
-        // --- Back pair of legs (drawn behind body) ---
-        DrawCatLeg(new Vector2(-18f, 10f), ph + MathF.PI, dark, defused, batted, lit, inkW);
-        DrawCatLeg(new Vector2(6f, 10f), ph, dark, defused, batted, lit, inkW);
-
-        // --- Arched quadruped feline body ---
-        // Back curve (9 points) + belly curve without its shared first point (6) + rump point.
-        Span<Vector2> torso = stackalloc Vector2[16];
-        Span<Vector2> belly = stackalloc Vector2[7];
-        Toon.Quadratic(torso[..9], new(-26f, 8f), new(-8f, -15f), new(14f, -3f));
-        Toon.Quadratic(belly, new(14f, -3f), new(12f, 15f), new(-6f, 16f));
-        belly[1..].CopyTo(torso[9..15]);
-        torso[15] = new(-22f, 14f);
-        this.SpanColoredPolygon(torso, body);
-        this.SpanColoredPolygon(Toon.EllipsePoints(stackalloc Vector2[12],new Vector2(-6f, 11f), new Vector2(12f, 5.2f)), light with { A = 0.72f });
-        // Cute tabby back stripes.
-        DrawLine(new Vector2(-16f, -5f), new Vector2(-14f, 1f), dark, 3f, true);
-        DrawLine(new Vector2(-9f, -6f), new Vector2(-8f, 1f), dark, 3f, true);
-        DrawLine(new Vector2(-2f, -5f), new Vector2(-2f, 1f), dark, 2.8f, true);
-        Toon.Closed(this, torso, Palette.Ink, inkW);
-
-        // --- Front pair of legs (animated trot / panic run / tucked when batted) ---
-        DrawCatLeg(new Vector2(-12f, 11f), ph, body, defused, batted, lit, inkW);
-        DrawCatLeg(new Vector2(10f, 11f), ph + MathF.PI, body, defused, batted, lit, inkW);
-
-        // --- Expressive big head perched forward-up ---
-        var hc = new Vector2(16f, -12f);
-        float earTilt = lit ? -5f : 0f;
-        ReadOnlySpan<Vector2> earL = [hc + new Vector2(-16f, -9f), hc + new Vector2(-15f + earTilt, -32f), hc + new Vector2(-2f, -17f)];
-        ReadOnlySpan<Vector2> earR = [hc + new Vector2(16f, -8f), hc + new Vector2(17f + earTilt, -31f), hc + new Vector2(3f, -16f)];
-        Toon.Poly(this, earL, body, inkW);
-        Toon.Poly(this, earR, body, inkW);
-        this.SpanColoredPolygon([hc + new Vector2(-12.5f, -12f), hc + new Vector2(-12.5f + earTilt * 0.8f, -25f), hc + new Vector2(-5f, -16f)], Palette.Pink.Darkened(0.08f));
-        this.SpanColoredPolygon([hc + new Vector2(12.5f, -11f), hc + new Vector2(13f + earTilt * 0.8f, -24f), hc + new Vector2(6f, -15.5f)], Palette.Pink.Darkened(0.08f));
-
-        Toon.ShadedEllipse(this, hc, new Vector2(22f, 18.5f), body, inkW, 0f, -1f, 0.16f);
-        this.SpanColoredPolygon(Toon.EllipsePoints(stackalloc Vector2[10],hc + new Vector2(2f, -11f), new Vector2(9f, 4.2f)), light with { A = 0.55f });
-        DrawLine(hc + new Vector2(-3f, -16.5f), hc + new Vector2(-2f, -11f), dark, 2.2f, true);
-        DrawLine(hc + new Vector2(2f, -17f), hc + new Vector2(2f, -11f), dark, 2.2f, true);
-        DrawLine(hc + new Vector2(7f, -16f), hc + new Vector2(6f, -11f), dark, 2.2f, true);
-
-        // --- Bomb fuse socket + braided curve + blazing golden star spark ---
-        var fuseBase = new Vector2(15f, -29f);
-        var fuseTip = FuseTipLocal;
-        float fuseLen = FuseLength;
-        Toon.Rect(this, new Rect2(fuseBase + new Vector2(-5.5f, -3.5f), new Vector2(11f, 6.5f)), Palette.FuseCap, 1.8f);
-        var fuseCurve = Toon.Quadratic(stackalloc Vector2[9],
-            new(fuseBase.X, fuseBase.Y - 2f),
-            new(fuseBase.X - 2f, fuseBase.Y - fuseLen * 0.5f),
-            new(fuseTip.X, fuseTip.Y));
-        Toon.Polyline(this, fuseCurve, 3.8f, Palette.Fuse, 1.6f);
-
-        if (lit)
+            new(-22f, 4f),
+            new(-41f + drag.X * 0.4f, 5f),
+            new(-37f + wag + drag.X * 0.8f, -20f + drag.Y * 0.6f),
+            new(-47f + late * 1.3f + drag.X, -27f - 7f * _panic + drag.Y));
+        Paint.Limb(this, tail, 8.4f + 2f * _panic, 5f + 2.5f * _panic, body, CharacterMaterial.Fur, ink * 0.95f, 0.3f, 44f);
+        for (int i = 3; i < 9; i += 2)
         {
-            float r = 10f + 4f * MathF.Sin(_time * 42f);
-            Toon.Glow(this, fuseTip, r * 3.0f, Palette.Spark with { A = 0.45f });
-            Toon.Poly(this, Toon.Star(stackalloc Vector2[16],fuseTip, r + 9f, r * 0.30f, _time * 10f), Palette.SparkHot, 1.6f);
-            Toon.Poly(this, Toon.Star(stackalloc Vector2[12],fuseTip, r + 2.5f, r * 0.36f, -_time * 15f), Palette.Spark, 0f);
-            DrawCircle(fuseTip, r * 0.4f, Palette.ExplosionCore);
-            DrawCircle(fuseTip, r * 0.22f, Palette.White);
-        }
-        else if (defused)
-        {
-            DrawLine(fuseTip + new Vector2(-3f, -1f), fuseTip + new Vector2(3f, 1f), Palette.Ink, 1.6f);
+            var n = (tail[i + 1] - tail[i]).Normalized().Orthogonal() * 2.3f;
+            Paint.Limb(this, [tail[i] - n, tail[i] + n], 2.4f, 1.6f, dark, CharacterMaterial.Fur, 0f);
         }
 
-        // --- Huge wide-set terrified eyes (iconic target look!) ---
-        var look = (new Vector2(LookTarget.X, LookTarget.Y - 50f) - GlobalPosition).Normalized() * new Vector2(dir, 1f);
-        var eL = hc + new Vector2(-4f, -2.5f);
-        var eR = hc + new Vector2(12.5f, -2f);
-        if (defused)
-        {
-            DrawArc(eL + new Vector2(0f, 2f), 5.8f, Mathf.Pi + 0.3f, Mathf.Tau - 0.3f, 8, Palette.Ink, 2.8f, true);
-            DrawArc(eR + new Vector2(0f, 2f), 5.8f, Mathf.Pi + 0.3f, Mathf.Tau - 0.3f, 8, Palette.Ink, 2.8f, true);
-            DrawArc(hc + new Vector2(4f, 6f), 5.5f, 0.3f, Mathf.Pi - 0.3f, 8, Palette.Ink, 2.2f, true);
-            DrawCircle(hc + new Vector2(-10f, 5f), 4f * _happy, Palette.Pink with { A = 0.7f });
-            DrawCircle(hc + new Vector2(18f, 5f), 4f * _happy, Palette.Pink with { A = 0.7f });
-        }
-        else
-        {
-            bool blink = !lit && (_time * 0.31f + Id * 0.37f) % 1f > 0.955f;
-            if (blink)
-            {
-                DrawLine(eL + new Vector2(-5.5f, 0f), eL + new Vector2(5.5f, 0f), Palette.Ink, 2.4f, true);
-                DrawLine(eR + new Vector2(-5.5f, 0f), eR + new Vector2(5.5f, 0f), Palette.Ink, 2.4f, true);
-            }
-            else
-            {
-                float eyeL = lit ? 9.4f : 8.2f;
-                float eyeR = lit ? 8.4f : 7.4f;
-                float pScale = lit ? 0.17f : 0.32f;
-                Toon.Circle(this, eL, eyeL, Palette.White, 1.8f);
-                DrawCircle(eL + look.LimitLength(1f) * eyeL * 0.34f, eyeL * pScale, Palette.Ink);
-                DrawCircle(eL + look.LimitLength(1f) * eyeL * 0.28f + new Vector2(-1.2f, -1.4f), eyeL * 0.14f, Palette.White);
-                Toon.Circle(this, eR, eyeR, Palette.White, 1.8f);
-                DrawCircle(eR + look.LimitLength(1f) * eyeR * 0.34f, eyeR * pScale, Palette.Ink);
-                DrawCircle(eR + look.LimitLength(1f) * eyeR * 0.28f + new Vector2(-1.0f, -1.2f), eyeR * 0.14f, Palette.White);
-                if (!lit)
-                {
-                    DrawLine(eL + new Vector2(-7f, -6.5f), eL + new Vector2(5.5f, -3.5f), Palette.Ink, 2.8f, true);
-                    DrawLine(eR + new Vector2(7f, -6f), eR + new Vector2(-5f, -3.2f), Palette.Ink, 2.8f, true);
-                }
-            }
+        // --- Far legs, body, near legs ---
+        DrawCatLeg(new Vector2(-17f, 9f), _trot + MathF.PI, dark, ink);
+        DrawCatLeg(new Vector2(7f, 9f), _trot, dark, ink);
 
-            var mo = hc + new Vector2(5f, 7.5f);
-            this.SpanColoredPolygon([mo + new Vector2(-2.6f, -4f), mo + new Vector2(2.6f, -4f), mo + new Vector2(0f, -1f)], Palette.Pink);
-            if (lit)
-            {
-                Toon.Ellipse(this, mo + new Vector2(0f, 2.5f), new Vector2(6.5f, 5f + 3f * urgency), Palette.Mouth, 1.8f);
-                this.SpanColoredPolygon(Toon.EllipsePoints(stackalloc Vector2[8],mo + new Vector2(0f, 5f + urgency), new Vector2(3.5f, 1.8f)), Palette.Pink);
-            }
-            else
-            {
-                this.SpanPolyline([mo + new Vector2(-6f, 0f), mo + new Vector2(-2f, 2.5f), mo + new Vector2(0f, 0f), mo + new Vector2(2f, 2.5f), mo + new Vector2(6f, 0f)], Palette.Ink, 1.9f, true);
-            }
-
-            float tw = MathF.Sin(_time * (lit ? 30f : 4f)) * (lit ? 2f : 1f);
-            DrawLine(hc + new Vector2(-10f, 4f), hc + new Vector2(-26f, 1f + tw), Palette.Ink, 1.4f, true);
-            DrawLine(hc + new Vector2(-10f, 7f), hc + new Vector2(-25f, 10f - tw), Palette.Ink, 1.4f, true);
-            DrawLine(hc + new Vector2(14f, 4f), hc + new Vector2(30f, 1.5f + tw), Palette.Ink, 1.4f, true);
-            DrawLine(hc + new Vector2(14f, 7f), hc + new Vector2(29f, 9.5f - tw), Palette.Ink, 1.4f, true);
+        ReadOnlySpan<Vector2> torso =
+        [
+            new(-27f, 6f), new(-24.5f, -4f), new(-15f, -9.5f), new(-3f, -8f), new(8f, -8f), new(16f, -3f),
+            new(15f, 9f), new(8f, 14.5f), new(-5f, 15.6f), new(-20f, 15.4f),
+        ];
+        Paint.Smooth(this, torso, body, CharacterMaterial.Fur, ink, 0.12f, 0.3f, 48f);
+        this.SpanColoredPolygon(Toon.EllipsePoints(stackalloc Vector2[14], new Vector2(-4f, 11.6f), new Vector2(12.5f, 3.4f)), light with { A = 0.6f });
+        // Tabby stripes, painted as tapered brush strokes.
+        for (int i = 0; i < 4; i++)
+        {
+            float x = -21f + i * 6.4f;
+            Paint.Limb(this, [new(x + 1f, -6.6f + (i == 0 ? 2.4f : 0f)), new(x - 0.4f, -2f), new(x + 0.6f, 3f)], 3.6f, 1f, dark, CharacterMaterial.Fur, 0f);
         }
+
+        DrawCatLeg(new Vector2(-12f, 10f), _trot, body, ink);
+        DrawCatLeg(new Vector2(11f, 10f), _trot + MathF.PI, body, ink);
+
+        DrawHead(body, dark, light, lit, defused, urgency, ink);
 
         DrawSetTransform(Vector2.Zero, 0f, Vector2.One);
         if (m.FuseSecondsLeft > 0) DrawCountdown(m.FuseSecondsLeft, urgency);
@@ -361,6 +292,133 @@ public partial class BombCatNode : CharacterBody2D
                 float len = 50f + 30f * Toon.Hash(i, (int)(_time * 30f));
                 DrawLine(new Vector2(-m.Direction * (44f + i % 2 * 12f), y), new Vector2(-m.Direction * (44f + len), y), Palette.White with { A = 0.85f }, 3.5f, true);
             }
+        }
+    }
+
+    private void DrawHead(Color body, Color dark, Color light, bool lit, bool defused, float urgency, float ink)
+    {
+        // The head trails the hop of the body a little.
+        var hc = new Vector2(16f, -12f + 1.2f * MathF.Sin(_hopPhase * 2f - 1.4f) * (1f - _rest));
+        float ear = -6f * _panic + 1.2f * MathF.Sin(_hopPhase * 2f - 2f);
+        float twitch = !lit && (_anim * 0.43f + Id * 0.21f) % 1f is > 0.93f ? 3f * MathF.Sin(_anim * 60f) : 0f;
+        ReadOnlySpan<Vector2> earL = [hc + new Vector2(-18.5f, -7f), hc + new Vector2(-17f + ear * 0.4f, -20f), hc + new Vector2(-15f + ear + twitch, -32.5f), hc + new Vector2(-7.5f + ear * 0.3f, -24f), hc + new Vector2(-1f, -16f)];
+        ReadOnlySpan<Vector2> earR = [hc + new Vector2(18.5f, -6f), hc + new Vector2(18.5f + ear * 0.4f, -19f), hc + new Vector2(17.5f + ear, -31.5f), hc + new Vector2(10f + ear * 0.3f, -23.5f), hc + new Vector2(3f, -15.5f)];
+        Paint.Poly(this, earL, body, CharacterMaterial.Fur, ink, 1.4f, 0.26f, 44f);
+        Paint.Poly(this, earR, body, CharacterMaterial.Fur, ink, 1.6f, 0.26f, 44f);
+        var pink = Palette.Pink.Darkened(0.08f);
+        Paint.Poly(this, [hc + new Vector2(-14f, -11f), hc + new Vector2(-13.6f + ear * 0.8f + twitch, -25.5f), hc + new Vector2(-5.5f, -15f)], pink, CharacterMaterial.Skin, 0f, 0f, 0.34f);
+        Paint.Poly(this, [hc + new Vector2(14.2f, -10f), hc + new Vector2(14.8f + ear * 0.8f, -24.5f), hc + new Vector2(7f, -14.5f)], pink, CharacterMaterial.Skin, 0f, 0f, 0.34f);
+
+        Paint.Fluff(this, hc, new Vector2(22f, 18.3f), body, 0.7f + 0.9f * _panic, 11, 5 + Id, ink, 0.3f, 48f, 0.35f);
+        // Lighter muzzle and forehead stripes.
+        this.SpanColoredPolygon(Toon.EllipsePoints(stackalloc Vector2[16], hc + new Vector2(5f, 9f), new Vector2(12.5f, 6.6f)), light with { A = 0.62f });
+        for (int i = -1; i <= 1; i++)
+            Paint.Limb(this, [hc + new Vector2(2f + i * 5.4f, -16.8f + 0.7f * i * i), hc + new Vector2(2f + i * 4.4f, -11.2f)], 3f, 1f, dark, CharacterMaterial.Fur, 0f);
+        // Cheek tabby marks.
+        Paint.Hatch(this, [hc + new Vector2(-20f, 2f), hc + new Vector2(-15f, 3.4f), hc + new Vector2(-19f, 7f), hc + new Vector2(-14.6f, 7.2f)], dark, 2.2f);
+
+        DrawFuse(lit, defused);
+
+        // --- Huge wide-set eyes ---
+        var eL = hc + new Vector2(-4f, -2.5f);
+        var eR = hc + new Vector2(12.5f, -2f);
+        if (defused)
+        {
+            DrawArc(eL + new Vector2(0f, 2f), 5.8f, Mathf.Pi + 0.3f, Mathf.Tau - 0.3f, 8, Palette.Ink, 2.8f, true);
+            DrawArc(eR + new Vector2(0f, 2f), 5.8f, Mathf.Pi + 0.3f, Mathf.Tau - 0.3f, 8, Palette.Ink, 2.8f, true);
+            Paint.CatMouth(this, hc + new Vector2(4.5f, 7f), 6.5f, 3.6f, Palette.Ink, 2f);
+            Toon.Glow(this, hc + new Vector2(-11f, 5f), 8f * _happy, Palette.Pink);
+            Toon.Glow(this, hc + new Vector2(19f, 5f), 8f * _happy, Palette.Pink);
+        }
+        else
+        {
+            float blink = (_anim * 0.31f + Id * 0.37f) % 1f;
+            float open = lit || blink < 0.95f ? 1f : MathF.Abs(blink - 0.975f) / 0.025f;
+            DrawCatEye(eL, Mathf.Lerp(8.2f, 9.6f, _panic), open);
+            DrawCatEye(eR, Mathf.Lerp(7.4f, 8.6f, _panic), open);
+            float brow = 1f - _panic;
+            if (brow > 0.05f)
+            {
+                var ic = Palette.Ink with { A = brow };
+                DrawLine(eL + new Vector2(-7f, -6.5f), eL + new Vector2(5.5f, -3.5f), ic, 2.8f, true);
+                DrawLine(eR + new Vector2(7f, -6f), eR + new Vector2(-5f, -3.2f), ic, 2.8f, true);
+            }
+
+            // The mouth opens into a scream as the fuse burns.
+            var mo = hc + new Vector2(5f, 7.5f);
+            if (_panic > 0.15f)
+            {
+                var gape = new Vector2(5f + 1.8f * _panic, (3.4f + 3.4f * urgency) * _panic + 1.2f);
+                Paint.Oval(this, mo + new Vector2(0f, 2.5f), gape, Palette.Mouth.Darkened(0.2f), 1.8f);
+                this.SpanColoredPolygon(Toon.EllipsePoints(stackalloc Vector2[10], mo + new Vector2(0f, 2.5f + gape.Y * 0.5f), new Vector2(gape.X * 0.55f, gape.Y * 0.36f)), Palette.Pink);
+                this.SpanColoredPolygon([mo + new Vector2(-4f, 2.7f - gape.Y * 0.8f), mo + new Vector2(-1.4f, 2.5f - gape.Y * 0.95f), mo + new Vector2(-2.4f, 3.4f - gape.Y * 0.2f)], Palette.White);
+                this.SpanColoredPolygon([mo + new Vector2(4f, 2.7f - gape.Y * 0.8f), mo + new Vector2(1.4f, 2.5f - gape.Y * 0.95f), mo + new Vector2(2.4f, 3.4f - gape.Y * 0.2f)], Palette.White);
+            }
+            else
+            {
+                Paint.CatMouth(this, mo + new Vector2(0f, -0.4f), 6.2f, 3.2f, Palette.Ink, 1.9f);
+            }
+
+            this.SpanColoredPolygon([mo + new Vector2(-3f, -4.2f), mo + new Vector2(3f, -4.2f), mo + new Vector2(0f, -0.8f)], Palette.Pink);
+        }
+
+        float tw = MathF.Sin(_wag * 1.7f) * (1f + _panic);
+        Paint.Hatch(this,
+        [
+            hc + new Vector2(-10f, 4f), hc + new Vector2(-27f, 1f + tw), hc + new Vector2(-10f, 7f), hc + new Vector2(-26f, 9f - tw),
+            hc + new Vector2(16f, 4f), hc + new Vector2(31f, 1.5f + tw), hc + new Vector2(16f, 7f), hc + new Vector2(30f, 9.5f - tw),
+        ], Palette.Ink, 1.4f);
+    }
+
+    private void DrawCatEye(Vector2 center, float radius, float open)
+    {
+        if (open < 0.15f)
+        {
+            DrawLine(center + new Vector2(-5.5f, 0f), center + new Vector2(5.5f, 0f), Palette.Ink, 2.4f, true);
+            return;
+        }
+
+        Paint.Oval(this, center, new Vector2(radius, radius * open), Palette.White.Lerp(Palette.CatEye, 0.35f), 1.8f);
+        var look = _look.LimitLength(1f);
+        float r = radius * Mathf.Lerp(0.36f, 0.17f, _panic);
+        var pupil = center + look * new Vector2(radius * 0.36f, radius * 0.36f * open);
+        DrawCircle(pupil, MathF.Min(r, radius * open * 0.8f), Palette.Ink);
+        DrawCircle(pupil + new Vector2(-1.2f, -1.4f), radius * 0.13f, Palette.White);
+    }
+
+    /// <summary>Bomb cap, braided fuse and its blazing tip.</summary>
+    private void DrawFuse(bool lit, bool defused)
+    {
+        var fuseBase = new Vector2(15f, -29f);
+        var fuseTip = FuseTipLocal;
+        float fuseLen = FuseLength;
+        ReadOnlySpan<Vector2> cap = [fuseBase + new Vector2(-6.4f, 3.4f), fuseBase + new Vector2(-5.2f, -3.6f), fuseBase + new Vector2(5.2f, -3.6f), fuseBase + new Vector2(6.4f, 3.4f)];
+        var curve = Toon.Quadratic(stackalloc Vector2[9],
+            new(fuseBase.X, fuseBase.Y - 2f), new(fuseBase.X - 2f, fuseBase.Y - fuseLen * 0.5f), new(fuseTip.X, fuseTip.Y));
+        Paint.Limb(this, curve, 4.2f, 3.6f, Palette.Fuse, CharacterMaterial.Wood, 1.6f);
+        Span<Vector2> braid = stackalloc Vector2[12];
+        for (int i = 0; i < 6; i++)
+        {
+            var d = (curve[i + 2] - curve[i + 1]).Normalized();
+            braid[i * 2] = curve[i + 1] + d.Orthogonal() * 1.9f;
+            braid[i * 2 + 1] = curve[i + 1] - d.Orthogonal() * 1.9f + d * 1.6f;
+        }
+
+        Paint.Hatch(this, braid, Palette.BatDark with { A = 0.8f }, 1f);
+        Paint.Poly(this, cap, Palette.FuseCap.Lightened(0.12f), CharacterMaterial.Metal, 1.8f, 0f, 0.4f);
+
+        if (lit)
+        {
+            float r = 10f + 4f * MathF.Sin(_anim * 42f);
+            Toon.Glow(this, fuseTip, r * 3.0f, Palette.Spark with { A = 0.45f });
+            Toon.Poly(this, Toon.Star(stackalloc Vector2[16], fuseTip, r + 9f, r * 0.30f, _anim * 10f), Palette.SparkHot, 1.6f);
+            Toon.Poly(this, Toon.Star(stackalloc Vector2[12], fuseTip, r + 2.5f, r * 0.36f, -_anim * 15f), Palette.Spark, 0f);
+            DrawCircle(fuseTip, r * 0.4f, Palette.ExplosionCore);
+            DrawCircle(fuseTip, r * 0.22f, Palette.White);
+        }
+        else if (defused)
+        {
+            DrawLine(fuseTip + new Vector2(-3f, -1f), fuseTip + new Vector2(3f, 1f), Palette.Ink, 1.6f);
         }
     }
 
@@ -425,19 +483,16 @@ public partial class BombCatNode : CharacterBody2D
         void Seg(int bit, Rect2 r) => DrawRect(r, (mask & (1 << bit)) != 0 ? on : LedOff);
     }
 
-    private void DrawCatLeg(Vector2 hip, float phase, Color fill, bool defused, bool batted, bool lit, float inkW)
+    private void DrawCatLeg(Vector2 hip, float phase, Color fill, float ink)
     {
-        Vector2 foot;
-        if (defused) foot = hip + new Vector2(0f, 16f);
-        else if (batted) foot = hip + new Vector2(-8f, 10f);
-        else
-        {
-            float swing = MathF.Sin(phase) * (lit ? 11f : 7f);
-            float lift = MathF.Max(0f, MathF.Cos(phase)) * (lit ? 7f : 4f);
-            foot = hip + new Vector2(swing, 17f - lift);
-        }
-
-        Toon.TaperedStroke(this, [hip, hip.Lerp(foot, 0.5f) + new Vector2(2f, 0f), foot], 7.4f, 5.2f, fill, null, null, inkW * 0.85f);
-        Toon.Ellipse(this, foot + new Vector2(2f, 0f), new Vector2(4.8f, 3.2f), fill.Darkened(0.14f), 1.6f);
+        // Stride: forward in the air, back on the ground. Fades into a standing pose, or tucked while flying.
+        float amp = _stride * Mathf.Lerp(7f, 11f, _panic);
+        var foot = hip + new Vector2(MathF.Sin(phase) * amp, 16.5f + _hop * 0.55f - MathF.Max(0f, MathF.Cos(phase)) * _stride * Mathf.Lerp(4f, 7f, _panic));
+        if (Model.State == BombCatState.Batted) foot = hip + new Vector2(-8f + 2f * MathF.Sin(_anim * 30f + phase), 10f);
+        var knee = hip.Lerp(foot, 0.5f) + new Vector2(hip.X < 0f ? -2.4f : 1.8f, 0f);
+        Paint.Limb(this, hip, knee, foot, 8.4f, 5.8f, fill, CharacterMaterial.Fur, ink * 0.9f, 0.26f, 44f);
+        ReadOnlySpan<Vector2> paw = [foot + new Vector2(-3.4f, -1.6f), foot + new Vector2(2f, -3.2f), foot + new Vector2(7f, -0.6f), foot + new Vector2(6.6f, 2.8f), foot + new Vector2(-2.8f, 3f)];
+        Paint.Smooth(this, paw, fill.Lightened(0.1f), CharacterMaterial.Fur, 1.7f, 0f, 0.3f, 44f);
+        Paint.Hatch(this, [foot + new Vector2(2.6f, 0.4f), foot + new Vector2(2.4f, 2.6f), foot + new Vector2(4.8f, 0.6f), foot + new Vector2(4.8f, 2.6f)], Palette.Ink with { A = 0.7f }, 1f);
     }
 }

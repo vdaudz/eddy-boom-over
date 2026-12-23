@@ -39,5 +39,6 @@ Chaque feature du jeu naît d'une **spec** avant d'avoir du code. Le cycle :
 | 016 | [Potions & baguettes magiques](016-magic-items/spec.md) | MG | ✅ démo |
 | 017 | [Grenadiers & grenades renvoyables](017-grenadiers/spec.md) | GR | ✅ démo |
 | 018 | [Niveau « L'Oasis Explosive »](018-beach-level/spec.md) | BL | ✅ démo |
+| 019 | [Personnages : matières peintes & animations fluides](019-character-polish/spec.md) | CP | ✅ démo |
 
-Prochaines specs suggérées : 019 audio/SFX, 020 boss Gueule-Plante (1-B).
+Prochaines specs suggérées : 020 audio/SFX, 021 boss Gueule-Plante (1-B).

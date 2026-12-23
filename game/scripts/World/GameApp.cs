@@ -54,7 +54,7 @@ public partial class GameApp : Node
                || args.Contains("--demo")
                || args.Contains("--magicreel")
                || args.Contains("--perfdiag")
-               || args.Any(a => a.StartsWith("--screenshots=") || a.StartsWith("--fxshots=") || a.StartsWith("--magicshots=") || a.StartsWith("--perfbench"));
+               || args.Any(a => a.StartsWith("--screenshots=") || a.StartsWith("--fxshots=") || a.StartsWith("--magicshots=") || a.StartsWith("--charshots=") || a.StartsWith("--perfbench"));
     }
 
     public void ShowMap()
