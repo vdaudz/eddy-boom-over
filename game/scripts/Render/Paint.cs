@@ -11,13 +11,16 @@ namespace EddyBoomOver.Game.Render;
 /// Texture coordinates come from the local position, before the canvas transform: the grain sticks to the body when it
 /// stretches, spins or turns around. A textured polygon costs the same single draw call as a flat one.
 /// </summary>
-public static class Paint
+public static partial class Paint
 {
     /// <summary>World pixels covered by one material tile on regular-sized characters.</summary>
     public const float Tile = 58f;
 
     /// <summary>Tile size for giants (octopus, boss).</summary>
     public const float BigTile = 130f;
+
+    /// <summary>Contrast of the material tiles: the matter supports the volume, it never breaks it up (CP-14).</summary>
+    private const float GrainStrength = 0.55f;
 
     // Light from above and slightly behind the character, as in the rest of the drawing.
     private static readonly Vector2 Light = new Vector2(-0.45f, -0.89f);
@@ -47,8 +50,9 @@ public static class Paint
         float sum = 0f;
         for (int i = 0; i < lum.Length; i++)
         {
-            sum += lum[i];
-            bytes[i] = (byte)(lum[i] * 255f + 0.5f);
+            float l = 1f - (1f - lum[i]) * GrainStrength;
+            sum += l;
+            bytes[i] = (byte)(l * 255f + 0.5f);
         }
 
         // Multiplying by the tile darkens: the gain gives the authored palette color back on average.
@@ -70,10 +74,18 @@ public static class Paint
     /// <param name="grain">Direction of the material grain, in radians.</param>
     /// <param name="shade">Strength of the light-to-shadow wash.</param>
     public static void Poly(CanvasItem c, ReadOnlySpan<Vector2> pts, Color fill, CharacterMaterial material,
-        float outline = 2.2f, float grain = 0f, float shade = 0.2f, float tile = Tile, Vector2 anchor = default)
+        float outline = 2.2f, float grain = 0f, float shade = 0.2f, float tile = Tile, Vector2 anchor = default, bool seam = true)
     {
         int n = pts.Length;
         if (n < 3) return;
+        Span<Vector2> bent = stackalloc Vector2[n];
+        var shape = Bent(pts, bent);
+        if (_pass == Pass.Ink)
+        {
+            CollectLoop(shape, outline);
+            return;
+        }
+
         var tex = Texture(material);
         float gain = Gains[(int)material];
 
@@ -95,11 +107,13 @@ public static class Paint
         {
             var p = pts[i] - anchor;
             uv[i] = new Vector2(p.X * cos + p.Y * sin, p.Y * cos - p.X * sin);
-            col[i] = Shade(fill, gain, (pts[i] - center).Dot(Light) / reach, shade);
+            col[i] = Shade(fill, gain, Lit(shape[i], (pts[i] - center).Dot(Light) / reach), shade);
         }
 
-        c.DrawPolygon(pts, col, uv, tex);
-        if (outline > 0f) Ink(c, pts, outline, Palette.Ink with { A = fill.A });
+        c.DrawPolygon(shape, col, uv, tex);
+        if (outline <= 0f) return;
+        if (_pass == Pass.Separate) Ink(c, shape, outline, Palette.Ink with { A = fill.A });
+        else if (seam) Ink(c, shape, outline * SeamWidth, Seam(fill));
     }
 
     /// <summary>Even ink line around a closed shape, corners included, in one draw call.</summary>
@@ -118,28 +132,29 @@ public static class Paint
     /// <summary>Flat ellipse with an even ink line (eyes, small details).</summary>
     public static void Oval(CanvasItem c, Vector2 center, Vector2 radii, Color fill, float outline = 2f, float rotation = 0f)
     {
+        if (Inking) return;
         Span<Vector2> pts = stackalloc Vector2[26];
         Toon.EllipsePoints(pts, center, radii, rotation);
         c.SpanColoredPolygon(pts, fill);
-        if (outline > 0f) Ink(c, pts, outline, Palette.Ink with { A = fill.A });
+        if (outline > 0f) Ink(c, pts, _pass == Pass.Fill ? outline * 0.72f : outline, Palette.Ink with { A = fill.A });
     }
 
     /// <summary>Same as <see cref="Poly"/> with rounded corners through the authored points.</summary>
     public static void Smooth(CanvasItem c, ReadOnlySpan<Vector2> pts, Color fill, CharacterMaterial material,
-        float outline = 2.2f, float grain = 0f, float shade = 0.2f, float tile = Tile, Vector2 anchor = default)
+        float outline = 2.2f, float grain = 0f, float shade = 0.2f, float tile = Tile, Vector2 anchor = default, bool seam = true)
     {
         Span<Vector2> dst = stackalloc Vector2[pts.Length * 4];
         OrganicShape.SmoothClosed(Toon.AsNum(pts), System.Runtime.InteropServices.MemoryMarshal.Cast<Vector2, NVec>(dst));
-        Poly(c, dst, fill, material, outline, grain, shade, tile, anchor);
+        Poly(c, dst, fill, material, outline, grain, shade, tile, anchor, seam);
     }
 
     /// <summary>Painted ellipse; the material stays attached to its center.</summary>
     public static void Blob(CanvasItem c, Vector2 center, Vector2 radii, Color fill, CharacterMaterial material,
-        float outline = 2.2f, float rotation = 0f, float shade = 0.24f, float tile = Tile, float grain = 0f)
+        float outline = 2.2f, float rotation = 0f, float shade = 0.24f, float tile = Tile, float grain = 0f, bool seam = true)
     {
         Span<Vector2> pts = stackalloc Vector2[26];
         Toon.EllipsePoints(pts, center, radii, rotation);
-        Poly(c, pts, fill, material, outline, rotation + grain, shade, tile, center);
+        Poly(c, pts, fill, material, outline, rotation + grain, shade, tile, center, seam);
     }
 
     /// <summary>Painted blob with a tufted outline (cat heads, bodies).</summary>
@@ -153,11 +168,23 @@ public static class Paint
 
     /// <summary>Tapered limb: ink, round ends and shaded fill in one draw call (CP-03).</summary>
     public static void Limb(CanvasItem c, ReadOnlySpan<Vector2> spine, float widthStart, float widthEnd, Color fill, CharacterMaterial material,
-        float outline = 2.2f, float shade = 0.26f, float tile = Tile)
+        float outline = 2.2f, float shade = 0.26f, float tile = Tile, bool seam = true)
     {
+        var ink = Palette.Ink with { A = fill.A };
+        if (_pass == Pass.Fill)
+        {
+            outline = seam ? outline * SeamWidth : 0f;
+            ink = Seam(fill);
+        }
+
         int count = LimbMesh.VertexCount(spine.Length);
         Span<LimbVertex> mesh = stackalloc LimbVertex[count];
         LimbMesh.Build(Toon.AsNum(spine), widthStart, widthEnd, outline, mesh);
+        if (_pass == Pass.Ink)
+        {
+            CollectLimb(mesh, LimbMesh.Indices(spine.Length));
+            return;
+        }
 
         var tex = Texture(material);
         float gain = Gains[(int)material];
@@ -167,10 +194,10 @@ public static class Paint
         for (int i = 0; i < count; i++)
         {
             ref readonly var v = ref mesh[i];
-            pos[i] = new Vector2(v.Position.X, v.Position.Y);
+            pos[i] = Bent(new Vector2(v.Position.X, v.Position.Y));
             uv[i] = new Vector2(v.Uv.X, v.Uv.Y) / tile;
             float t = v.Normal.X * Light.X + v.Normal.Y * Light.Y;
-            var color = v.Ink > 0f ? Palette.Ink with { A = fill.A } : Shade(fill, gain, t, shade);
+            var color = v.Ink > 0f ? ink : Shade(fill, gain, Lit(pos[i], t), shade);
             col[i] = color with { A = color.A * v.Alpha };
         }
 
@@ -180,12 +207,12 @@ public static class Paint
 
     /// <summary>Limb bending through a middle joint (hip, knee, ankle).</summary>
     public static void Limb(CanvasItem c, Vector2 a, Vector2 joint, Vector2 b, float widthStart, float widthEnd, Color fill, CharacterMaterial material,
-        float outline = 2.2f, float shade = 0.26f, float tile = Tile)
+        float outline = 2.2f, float shade = 0.26f, float tile = Tile, bool seam = true)
     {
         Span<Vector2> spine = stackalloc Vector2[7];
         LimbMesh.Joint(new NVec(a.X, a.Y), new NVec(joint.X, joint.Y), new NVec(b.X, b.Y),
             System.Runtime.InteropServices.MemoryMarshal.Cast<Vector2, NVec>(spine));
-        Limb(c, spine, widthStart, widthEnd, fill, material, outline, shade, tile);
+        Limb(c, spine, widthStart, widthEnd, fill, material, outline, shade, tile, seam);
     }
 
     /// <summary>Middle joint of a two-bone limb; stretches when the target is out of reach. <paramref name="bend"/>: side of the joint (+1 / -1).</summary>
@@ -240,6 +267,32 @@ public static class Paint
     }
 
     /// <summary>Loose ink lines (hatching, folds, whiskers): pairs of points, one draw call.</summary>
-    public static void Hatch(CanvasItem c, ReadOnlySpan<Vector2> segments, Color color, float width = 1.3f) =>
-        c.DrawMultiline(segments, color, width, true);
+    public static void Hatch(CanvasItem c, ReadOnlySpan<Vector2> segments, Color color, float width = 1.3f)
+    {
+        if (Inking) return;
+        Span<Vector2> bent = stackalloc Vector2[segments.Length];
+        c.DrawMultiline(Bent(segments, bent), color, width, true);
+    }
+
+    /// <summary>Flat patch of color inside the body (shadows, inlays).</summary>
+    public static void Patch(CanvasItem c, ReadOnlySpan<Vector2> pts, Color color)
+    {
+        if (Inking) return;
+        Span<Vector2> bent = stackalloc Vector2[pts.Length];
+        c.SpanColoredPolygon(Bent(pts, bent), color);
+    }
+
+    /// <summary>Continuous line inside the body (seams, piping).</summary>
+    public static void Line(CanvasItem c, ReadOnlySpan<Vector2> pts, Color color, float width)
+    {
+        if (Inking) return;
+        Span<Vector2> bent = stackalloc Vector2[pts.Length];
+        c.SpanPolyline(Bent(pts, bent), color, width, true);
+    }
+
+    /// <summary>Glossy streak inside the body.</summary>
+    public static void Glint(CanvasItem c, Vector2 a, Vector2 b, float width, float alpha)
+    {
+        if (!Inking) Toon.Glint(c, Bent(a), Bent(b), width, alpha);
+    }
 }

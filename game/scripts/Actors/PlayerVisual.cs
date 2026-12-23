@@ -25,7 +25,9 @@ public partial class PlayerVisual : Node2D
     private readonly FollowThrough _hair = new(3.6f, 0.30f, 0.011f, 5f);
     private readonly FollowThrough _pack = new(2.9f, 0.34f, 0.008f, 4f);
     private readonly FollowThrough _hem = new(2.6f, 0.32f, 0.014f, 7f);
-    private Transform2D _base = Transform2D.Identity; // canvas transform of the body being drawn
+    private readonly FollowThrough _chest = new(2.8f, 0.36f, 0.03f, 6f); // the chest lags behind sudden changes of speed (CP-15)
+    private System.Numerics.Vector2 _cruise;                              // smoothed velocity: what the body is used to
+    private Transform2D _head = Transform2D.Identity;                     // canvas transform of the head just drawn
     private float _eyeOpen = 1f;
     private float _airStretch;    // > 0 rising, < 0 falling
     private float _time;
@@ -95,6 +97,7 @@ public partial class PlayerVisual : Node2D
         _hair.Kick(new System.Numerics.Vector2(0f, 90f * strength));
         _pack.Kick(new System.Numerics.Vector2(0f, 70f * strength));
         _hem.Kick(new System.Numerics.Vector2(0f, 80f * strength));
+        _chest.Kick(new System.Numerics.Vector2(0f, 90f * strength));
         Fx?.LandPuff(_p.GlobalPosition, strength);
     }
 
@@ -129,6 +132,8 @@ public partial class PlayerVisual : Node2D
         _hair.Reset();
         _pack.Reset();
         _hem.Reset();
+        _chest.Reset();
+        _cruise = System.Numerics.Vector2.Zero;
         _velocity.Reset(System.Numerics.Vector2.Zero);
         _feet.Reset(_p.GlobalPosition.ToNumerics());
         Fx?.Sparkle(_p.GlobalPosition + new Vector2(0f, -50f), Palette.White, 8);
@@ -187,6 +192,8 @@ public partial class PlayerVisual : Node2D
             _hair.Update(dt, local);
             _pack.Update(dt, local);
             _hem.Update(dt, local);
+            _chest.Update(dt, local - _cruise);
+            _cruise = Damp.To(_cruise, local, 7f, dt);
         }
 
         _blinkIn -= dt;
@@ -227,8 +234,9 @@ public partial class PlayerVisual : Node2D
         float sx = 1f - 0.06f * _airStretch, sy = 1f + 0.08f * _airStretch;
 
         float q = Mathf.Clamp(_squash.Value, -0.32f, 0.3f);
-        sy *= 1f + q;
-        sx *= 1f - q * 0.8f;
+        // Half of the squash goes through the whole body, the rest through the spine (CP-15).
+        sy *= 1f + q * 0.55f;
+        sx *= 1f - q * 0.45f;
         bool running = onFloor && MathF.Abs(v.X) > 30f;
         float bob = Cheering ? -MathF.Abs(MathF.Sin(_time * 7f)) * 14f : 0f;
         float pop = 1f + 0.4f * _respawnPop * MathF.Sin(_respawnPop * MathF.PI);
@@ -248,7 +256,7 @@ public partial class PlayerVisual : Node2D
             .Scaled(new Vector2(sx * _turn.ScaleX * pop, sy * pop) * _formScale);
         DrawSetTransformMatrix(xf);
         if (_p.Magic.IsMonster) DrawMonster(onFloor, running);
-        else DrawBody(xf);
+        else PaintBody(xf);
         DrawSetTransformMatrix(xf);
         if (_magicT > 0f) MagicArt.Draw(this, _magicKind, new Vector2(34f, -92f - 14f * MathF.Sin(_magicT * MathF.PI)), 0.85f * MathF.Min(1f, _magicT * 5f));
         DrawSetTransformMatrix(Transform2D.Identity);
@@ -318,6 +326,8 @@ public partial class PlayerVisual : Node2D
     private static readonly Vector2 Neck = new(3f, -64f);
     private static readonly Vector2 FrontShoulder = new(5f, -62f);
     private static readonly Vector2 BackShoulder = new(-11f, -61f);
+    private const float SpineLength = 26f;
+    private const float LegLength = 27.5f;
 
     private static Vector2 G(System.Numerics.Vector2 v) => new(v.X, v.Y);
 
@@ -325,169 +335,212 @@ public partial class PlayerVisual : Node2D
     private static Transform2D Around(Vector2 pivot, float angle, Vector2 shift) =>
         new Transform2D(angle, pivot + shift).TranslatedLocal(-pivot);
 
-    /// <summary>Whole body in the current pose. <paramref name="xf"/> is the canvas transform of the feet origin.</summary>
-    private void DrawBody(Transform2D xf, bool dead = false, bool helmet = true)
+    /// <summary>One silhouette, one light (CP-14): all the ink first, then all the fills over it.</summary>
+    private void PaintBody(Transform2D xf, bool dead = false, bool helmet = true)
     {
-        _base = xf;
+        Paint.BeginInk();
+        DrawBody(xf, dead, helmet);
+        Paint.BeginFill(this, xf * new Vector2(2f, -60f), 62f * xf.Y.Length());
+        DrawBody(xf, dead, helmet);
+        Paint.End();
+        DrawSetTransformMatrix(xf);
+    }
+
+    /// <summary>Whole body in the current pose. <paramref name="xf"/> is the canvas transform of the feet origin.</summary>
+    private void DrawBody(Transform2D xf, bool dead, bool helmet)
+    {
         ref readonly var p = ref _pose;
-        var hips = G(p.Hips);
-        var upper = xf * Around(Waist, p.Torso, hips);
-        var head = upper * Around(Neck, p.HeadTilt, G(p.Head));
+        // The spine bends from the hips to the neck; everything worn on the torso bends with it.
+        var lag = G(_chest.Offset);
+        float stretch = Mathf.Clamp(1f + p.Stretch + 0.6f * _squash.Value - lag.Y * 0.02f, 0.76f, 1.26f);
+        var spine = new SpineWarp(Waist.ToNumerics(), SpineLength, p.Hips, p.HipTilt + lag.X * 0.045f, p.Torso, stretch);
+        var upper = xf * Around(Neck, p.Torso, G(spine.Map(Neck.ToNumerics())) - Neck);
+        _head = upper * Around(Neck, p.HeadTilt + _hair.Offset.X * 0.012f, G(p.Head));
         bool climbing = _p.Motor.IsClimbing && !dead;
         bool stowed = p.BatStow > 0.5f;
         var batHand = FrontShoulder + G(p.FrontHand);
         var batAt = batHand.Lerp(new Vector2(-15f, -58f), p.BatStow);
 
         // --- Behind the torso: stowed bat, backpack, far arm ---
-        DrawSetTransformMatrix(upper);
+        Paint.Place(this, upper);
         if (stowed) DrawBat(upper, batAt, p.BatAngle);
         DrawPack(upper);
-        if (!climbing) DrawArm(BackShoulder, BackShoulder + G(p.BackHand), Palette.Skin.Darkened(0.1f), 1f, near: false);
+        if (!climbing) DrawArm(BackShoulder, BackShoulder + G(p.BackHand), 1f, near: false);
 
         // --- Legs: the hips move, the planted foot does not ---
-        DrawSetTransformMatrix(xf);
-        DrawLeg(xf, new Vector2(-7f, -36f) + hips, G(p.BackFoot), p.BackTilt, near: false);
-        DrawLeg(xf, new Vector2(7f, -36f) + hips, G(p.FrontFoot), p.FrontTilt, near: true);
+        DrawLeg(xf, G(spine.Map(new(-7f, -37f))), G(p.BackFoot), p.BackTilt, near: false);
+        DrawLeg(xf, G(spine.Map(new(7f, -37f))), G(p.FrontFoot), p.FrontTilt, near: true);
 
-        DrawSetTransformMatrix(upper);
-        DrawTunic();
+        Paint.Place(this, xf);
+        Paint.Bend(spine);
+        DrawTunic(p.Torso - p.HipTilt);
+        Paint.Unbend();
+        Paint.Place(this, upper);
 
         // --- Head, then the arm holding the bat in front of it ---
         if (climbing)
         {
-            DrawArm(BackShoulder, BackShoulder + G(p.BackHand), Palette.Skin.Darkened(0.06f), -1f, near: false);
-            DrawArm(FrontShoulder, FrontShoulder + G(p.FrontHand), Palette.Skin, 1f, near: true);
+            DrawArm(BackShoulder, BackShoulder + G(p.BackHand), 1f, near: false);
         }
         else if (_defuseT >= 0f && !dead)
         {
-            DrawArm(FrontShoulder, batHand, Palette.Skin, -1f, near: true);
+            DrawArm(FrontShoulder, batHand, -1f, near: true);
             DrawPliers(batHand + new Vector2(1f, 1f));
         }
         else
         {
-            if (_p.Swing.IsSwinging) DrawSwingSmear(FrontShoulder, p.BatAngle);
-            DrawArm(FrontShoulder, batHand, Palette.Skin, -1f, near: true);
+            if (_p.Swing.IsSwinging && !Paint.Inking) DrawSwingSmear(FrontShoulder, p.BatAngle);
+            DrawArm(FrontShoulder, batHand, -1f, near: true, holding: !stowed);
             if (!stowed)
             {
                 DrawBat(upper, batAt, p.BatAngle);
-                DrawFist(batHand, Vector2.FromAngle(p.BatAngle));
+                DrawFist(batHand, Vector2.FromAngle(p.BatAngle), Palette.Skin);
             }
         }
 
-        DrawSetTransformMatrix(head);
+        Paint.Place(this, _head);
         DrawHead(dead, helmet);
+        if (!climbing) return;
+        Paint.Place(this, upper);
+        DrawArm(FrontShoulder, FrontShoulder + G(p.FrontHand), -1f, near: true, holding: false);
     }
 
-    /// <summary>Bare arm with a leather bracer; the elbow is solved from the hand, so both ends stay attached.</summary>
-    private void DrawArm(Vector2 shoulder, Vector2 hand, Color skin, float bend, bool near)
+    /// <summary>Tunic sleeve, bare arm and leather bracer; the elbow is solved from the hand, so both ends stay attached.</summary>
+    private void DrawArm(Vector2 shoulder, Vector2 hand, float bend, bool near, bool holding = true)
     {
         float bone = MathF.Max(11.8f, shoulder.DistanceTo(hand) * 0.5f);
         var elbow = Paint.Elbow(shoulder, hand, bone, bend);
-        Paint.Limb(this, shoulder, elbow, hand, near ? 9.2f : 8.2f, near ? 7.2f : 6.6f, C(skin), CharacterMaterial.Skin, 2.1f);
+        var skin = near ? Palette.Skin : Palette.Skin.Darkened(0.1f);
+        // Longer when it reaches, thinner too.
+        float thick = Mathf.Clamp(MathF.Sqrt(23.6f / (bone * 2f)), 0.84f, 1f) * (near ? 1f : 0.92f);
+        Paint.Limb(this, shoulder, elbow, hand, 9.4f * thick, 7.8f * thick, C(skin), CharacterMaterial.Skin, 2.1f);
         // Bracer around the forearm.
         var dir = (hand - elbow).Normalized();
-        Paint.Limb(this, [elbow.Lerp(hand, 0.38f), elbow.Lerp(hand, 0.78f)], 8.6f, 8.2f, C(near ? Palette.Leather : Palette.Leather.Darkened(0.15f)), CharacterMaterial.Leather, 1.6f);
-        var lace = elbow.Lerp(hand, 0.58f);
-        DrawLine(lace + dir.Orthogonal() * 3.6f, lace - dir.Orthogonal() * 3.6f, C(Palette.BatDark), 1.2f, true);
-        if (!near) DrawFist(hand, dir, skin);
-        else if (_p.Motor.IsClimbing) DrawFist(hand, dir);
+        Paint.Limb(this, [elbow.Lerp(hand, 0.4f), elbow.Lerp(hand, 0.76f)], 8.8f * thick, 8.6f * thick, C(near ? Palette.Leather : Palette.Leather.Darkened(0.15f)), CharacterMaterial.Leather, 1.6f);
+        if (!near || !holding) DrawFist(hand, dir, skin);
+
+        // The sleeve flows out of the tunic: same cloth, no line at the shoulder.
+        var cloth = C(near ? Palette.Tunic : Palette.Tunic.Darkened(0.14f));
+        var from = shoulder.Lerp(elbow, near ? 0.22f : 0f);
+        var to = shoulder.Lerp(elbow, 0.62f);
+        Paint.Limb(this, [from, from.Lerp(to, 0.5f), to], 11f, 11.8f, cloth, CharacterMaterial.Cloth, 2.1f, 0.14f, seam: !near);
+        // Only the open end of the sleeve is drawn.
+        if (!near) return;
+        var along = (to - from).Normalized();
+        Span<Vector2> hem = stackalloc Vector2[9];
+        for (int i = 0; i < hem.Length; i++) hem[i] = to + along.Rotated((i - 4) * Mathf.Pi / 8f) * 5.5f;
+        Paint.Line(this, hem, Paint.Seam(cloth), 1.2f);
     }
 
-    private void DrawFist(Vector2 at, Vector2 dir, Color? skin = null)
+    private void DrawFist(Vector2 at, Vector2 dir, Color skin)
     {
-        var col = C(skin ?? Palette.Skin);
-        Paint.Blob(this, at, new Vector2(6.3f, 5.9f), col, CharacterMaterial.Skin, 1.9f, dir.Angle());
+        var col = C(skin);
+        Paint.Blob(this, at, new Vector2(6.4f, 6f), col, CharacterMaterial.Skin, 1.9f, dir.Angle());
         var n = dir.Orthogonal();
-        // Knuckles.
-        Paint.Hatch(this, [at + dir * 1.5f - n * 0.5f, at + dir * 1.8f + n * 3.6f, at - dir * 1.6f - n * 0.3f, at - dir * 1.4f + n * 3.8f], Palette.Ink with { A = 0.75f }, 1.2f);
+        // Fingers.
+        Paint.Hatch(this, [at + dir * 1.8f + n * 0.4f, at + dir * 2f + n * 4f, at - dir * 1.4f + n * 0.6f, at - dir * 1.2f + n * 4.2f], Paint.Seam(col), 1.1f);
     }
 
     /// <summary>Leather pack hanging from the shoulders: swings and bounces after the body.</summary>
     private void DrawPack(Transform2D upper)
     {
         var sway = G(_pack.Offset);
-        DrawSetTransformMatrix(upper * Around(new Vector2(-11f, -68f), -sway.X * 0.035f, new Vector2(sway.X * 0.25f, sway.Y * 0.6f)));
-        ReadOnlySpan<Vector2> body = [new(-27f, -69f), new(-11f, -71f), new(-9f, -44f), new(-23f, -41f), new(-30f, -49f)];
-        Paint.Smooth(this, body, C(Palette.Leather.Darkened(0.06f)), CharacterMaterial.Leather, 2.3f, shade: 0.28f);
+        Paint.Place(this, upper * Around(new Vector2(-11f, -68f), -sway.X * 0.035f, new Vector2(sway.X * 0.25f, sway.Y * 0.6f)));
+        // The bag itself is soft: it sags when the body goes up, and gathers when it falls.
+        float sag = Mathf.Clamp(sway.Y, -4f, 4f) * 0.7f;
+        ReadOnlySpan<Vector2> body = [new(-27f, -69f), new(-11f, -71f), new(-8f, -56f), new(-9f, -44f + sag * 0.6f), new(-20f, -40.5f + sag), new(-28.5f, -46f + sag), new(-30f, -57f)];
+        var leather = C(Palette.Leather.Darkened(0.06f));
+        Paint.Smooth(this, body, leather, CharacterMaterial.Leather, 2.3f, shade: 0.28f);
         // Rolled blanket on top, pocket, flap and buckle.
         Paint.Limb(this, [new(-30f, -70f), new(-20f, -72.5f), new(-11f, -72f)], 7.5f, 7.5f, C(Blanket), CharacterMaterial.Cloth, 1.9f);
-        DrawArc(new Vector2(-30f, -70f), 1.9f, -0.6f, 4.2f, 8, C(Blanket.Darkened(0.45f)), 1.2f, true); // rolled end
         Paint.Hatch(this, [new(-24.5f, -75f), new(-23.5f, -67.6f), new(-16.5f, -76f), new(-16f, -68.4f)], C(Palette.BatDark), 2f);
-        ReadOnlySpan<Vector2> flap = [new(-28.5f, -67f), new(-11f, -69f), new(-11f, -58f), new(-19f, -54.5f), new(-28.5f, -57f)];
-        Paint.Poly(this, flap, C(Palette.Leather.Lightened(0.08f)), CharacterMaterial.Leather, 1.9f, 0.3f);
-        Paint.Hatch(this, [new(-27f, -59f), new(-24.5f, -58.2f), new(-23f, -57.6f), new(-20.5f, -56.6f), new(-17f, -57.2f), new(-14.5f, -58.4f)], C(Palette.FurTrim) with { A = 0.7f }, 1.1f);
-        Paint.Poly(this, [new(-22.5f, -58f), new(-16.5f, -58.5f), new(-16f, -52f), new(-22f, -51.5f)], C(Palette.Gold), CharacterMaterial.Metal, 1.5f);
-        DrawSetTransformMatrix(upper);
+        ReadOnlySpan<Vector2> flap = [new(-28.4f, -67f), new(-11f, -69f), new(-10f, -59f), new(-18f, -54.6f + sag * 0.3f), new(-28.6f, -58f)];
+        Paint.Smooth(this, flap, C(Palette.Leather.Lightened(0.06f)), CharacterMaterial.Leather, 1.9f, 0.3f);
+        Paint.Smooth(this, [new(-22.5f, -58f), new(-16.5f, -58.5f), new(-16f, -52f), new(-22f, -51.5f)], C(Palette.Gold), CharacterMaterial.Metal, 1.5f);
+        Paint.Place(this, upper);
     }
 
     private void DrawLeg(Transform2D xf, Vector2 hip, Vector2 sole, float tilt, bool near)
     {
-        // Pitch around the toes when pushing off, around the heel when landing: the boot never sinks into the ground.
-        var pivot = tilt > 0f ? new Vector2(16f, 10f) : new Vector2(-6.4f, 10f);
+        // Pitch around the ball of the foot when pushing off, around the heel when landing: the boot never sinks into the ground.
+        var ball = new Vector2(7.4f, 10f);
+        var pivot = tilt > 0f ? ball : new Vector2(-6.4f, 10f);
         var ankle = sole + new Vector2(0f, -8.5f) + pivot - pivot.Rotated(tilt);
         var pants = C(near ? Palette.Pants : Palette.Pants.Darkened(0.24f));
         var knee = Paint.Elbow(hip, ankle, 14.3f, 1f);
-        Paint.Limb(this, hip, knee, ankle, 12.5f, 9f, pants, CharacterMaterial.Cloth, 2.2f, 0.3f);
+        // Same volume whatever the length.
+        float thick = Mathf.Clamp(MathF.Sqrt(LegLength / MathF.Max(1f, hip.DistanceTo(ankle))), 0.86f, 1.14f);
+        Paint.Place(this, xf);
+        Paint.Limb(this, hip, knee, ankle, 14f * thick, 9.4f * thick, pants, CharacterMaterial.Cloth, 2.2f, 0.3f);
         if (near)
         {
             // Knee patch.
             var shin = (ankle - knee).Normalized();
-            DrawSetTransformMatrix(xf * new Transform2D(shin.Angle() - Mathf.Pi * 0.5f, hip.Lerp(ankle, 0.5f).Lerp(knee, 0.8f)));
-            Paint.Poly(this, [new(-3.6f, -3.4f), new(3.4f, -3.8f), new(3.8f, 3.2f), new(-3.2f, 3.6f)], C(Palette.Pants.Lightened(0.16f)), CharacterMaterial.Cloth, 1.1f, 0.8f);
+            Paint.Place(this, xf * new Transform2D(shin.Angle() - Mathf.Pi * 0.5f, hip.Lerp(ankle, 0.5f).Lerp(knee, 0.8f)));
+            Paint.Smooth(this, [new(-3.6f, -3.4f), new(3.4f, -3.8f), new(3.8f, 3.2f), new(-3.2f, 3.6f)], C(Palette.Pants.Lightened(0.14f)), CharacterMaterial.Cloth, 1.1f, 0.8f);
         }
 
-        DrawSetTransformMatrix(xf * new Transform2D(tilt, ankle));
+        Paint.Place(this, xf * new Transform2D(tilt, ankle));
         var boot = C(near ? Palette.Boots : Palette.Boots.Darkened(0.2f));
+        // The toes stay flat while the heel comes up: the sole rolls.
+        float roll = MathF.Max(0f, tilt) * 0.8f;
+        Vector2 T(float x, float y) => ball + (new Vector2(x, y) - ball).Rotated(-roll * Damp.Step(4f, 12f, x));
         ReadOnlySpan<Vector2> shape =
         [
-            new(-6f, -4.5f), new(5.4f, -4.5f), new(6.2f, 1f), new(12.4f, 2.4f), new(16.6f, 6.4f),
-            new(16f, 10f), new(-6.4f, 10f), new(-7.8f, 5f),
+            new(-6f, -4.5f), new(5.4f, -4.5f), new(6.2f, 0.6f), T(10.6f, 1.8f), T(15.4f, 4f), T(17f, 8f),
+            T(14.6f, 10f), ball, new(-4f, 10f), new(-7.4f, 8.6f), new(-7.6f, 3f),
         ];
         Paint.Smooth(this, shape, boot, CharacterMaterial.Leather, 2.2f, 0.4f, 0.3f);
-        // Sole, toe cap seam and laces.
-        DrawLine(new Vector2(-6.2f, 8.6f), new Vector2(15.2f, 8.6f), C(Palette.BatDark.Darkened(0.25f)), 2.4f, true);
-        Paint.Hatch(this, [new(9.4f, 2.2f), new(8.4f, 7f), new(1.2f, -0.5f), new(6f, 1f), new(1.6f, 2.4f), new(6.6f, 3.4f)], Palette.Ink with { A = 0.6f }, 1.2f);
+        Paint.Line(this, [new(-6.2f, 8.4f), ball + new Vector2(-1f, -1.6f), T(15.4f, 8.4f)], C(Palette.BatDark.Darkened(0.2f)), 2.2f);
+        Paint.Hatch(this, [new(1.2f, -0.5f), new(6f, 1f), new(1.6f, 2.4f), new(6.6f, 3.4f)], Paint.Seam(boot), 1.2f);
 
-        // Fluffy cuff.
+        // Fluffy cuff, melting into the boot.
         ReadOnlySpan<Vector2> cuff =
         [
             new(-7.8f, -5.6f), new(-4.4f, -8.8f), new(-0.4f, -7.6f), new(3.6f, -9f), new(7.4f, -5.8f),
             new(5.8f, -1.8f), new(2.6f, -3f), new(-0.6f, -0.8f), new(-3.6f, -2.8f), new(-6.6f, -1.4f),
         ];
         Paint.Smooth(this, cuff, C(near ? Palette.FurTrim : Palette.FurTrimShade), CharacterMaterial.Fur, 1.7f, 1.4f, 0.18f, 40f);
-        DrawSetTransformMatrix(xf);
+        Paint.Place(this, xf);
     }
 
-    /// <summary>Tunic: the torn hem trails behind the body and flies up during a fall.</summary>
-    private void DrawTunic()
+    /// <summary>Tunic, along the spine: the torn hem trails behind the body and flies up during a fall.</summary>
+    /// <param name="bend">Angle between the chest and the hips: the cloth creases on the inner side.</param>
+    private void DrawTunic(float bend)
     {
         var hem = G(_hem.Offset);
         Vector2 H(float x, float y, float k) => new(x + hem.X * k, y + Mathf.Clamp(hem.Y, -7f, 2.5f) * k);
         ReadOnlySpan<Vector2> tunic =
         [
-            new(-14f, -68f), new(0f, -70f), new(14.5f, -68f), new(17.6f, -56f), new(17.4f, -45f), H(20.5f, -36f, 0.8f),
-            H(14.8f, -28.5f, 1.05f), H(9.4f, -33.4f, 0.85f), H(3.6f, -26.8f, 1.1f), H(-2.6f, -33.6f, 0.85f),
-            H(-8.6f, -27.8f, 1.1f), H(-14f, -33f, 0.9f), H(-20f, -32.5f, 1f), new(-17.6f, -45f), new(-17f, -56f),
+            new(-15f, -67f), new(-8f, -70f), new(8f, -70f), new(15f, -67f), new(17f, -61f), new(17.2f, -55f), new(16.6f, -50f), new(16.8f, -45f), new(18f, -40f),
+            H(20.5f, -34.5f, 0.8f), H(14.8f, -28.5f, 1.05f), H(9.4f, -33.4f, 0.85f), H(3.6f, -26.8f, 1.1f), H(-2.6f, -33.6f, 0.85f),
+            H(-8.6f, -27.8f, 1.1f), H(-14f, -33f, 0.9f), H(-20f, -32f, 1f), new(-18.2f, -40f), new(-17f, -45f), new(-16.6f, -50f), new(-17f, -55f), new(-17f, -61f),
         ];
-        Paint.Poly(this, tunic, C(Palette.Tunic), CharacterMaterial.Cloth, 2.4f, 0f, 0.3f);
-        // Painted shadow under the arm and folds fanning out of the belt.
-        this.SpanColoredPolygon([new(-15.6f, -66f), new(-7f, -67f), new(-9.4f, -45f), H(-7.5f, -33f, 0.9f), H(-18f, -34f, 0.9f), new(-16.4f, -46f)], C(Palette.TunicDark) with { A = 0.42f });
+        var cloth = C(Palette.Tunic);
+        Paint.Poly(this, tunic, cloth, CharacterMaterial.Cloth, 2.4f, 0f, 0.32f);
+        var fold = C(Palette.TunicDark.Darkened(0.2f));
         Paint.Hatch(this,
         [
-            new(-10f, -41f), H(-12f, -34.5f, 0.8f), new(-3f, -41f), H(-3.4f, -36.5f, 0.8f), new(5f, -41f), H(6.8f, -34f, 0.8f),
-            new(12f, -41f), H(14.6f, -33f, 0.8f), new(-13.6f, -60f), new(-11.6f, -53f),
-            new(10f, -62f), new(13f, -56f),
-        ], C(Palette.TunicDark.Darkened(0.3f)) with { A = 0.8f }, 1.5f);
+            new(-10f, -41f), H(-12f, -34.5f, 0.8f), new(-3f, -41f), H(-3.4f, -36.5f, 0.8f), new(5f, -41f), H(6.8f, -34f, 0.8f), new(12f, -41f), H(14.6f, -33f, 0.8f),
+        ], fold with { A = 0.6f }, 1.5f);
+        float crease = Mathf.Clamp(MathF.Abs(bend) * 5f - 0.3f, 0f, 1f);
+        if (crease > 0.02f)
+        {
+            float side = MathF.Sign(bend);
+            Paint.Hatch(this, [new(side * 15.4f, -53.5f), new(side * 8f, -52f), new(side * 15.2f, -57.6f), new(side * 9.6f, -57f)], fold with { A = 0.8f * crease }, 1.6f);
+        }
 
-        // Shoulder strap, belt and hammered buckle.
-        Paint.Limb(this, [new(-12.5f, -67f), new(0f, -57f), new(13.5f, -47f)], 5f, 5f, C(Palette.Leather), CharacterMaterial.Leather, 1.5f);
-        ReadOnlySpan<Vector2> belt = [new(-18.6f, -48.6f), new(0f, -47.6f), new(18.4f, -49f), new(18.8f, -41.6f), new(0f, -40.2f), new(-19f, -41.2f)];
+        // Shoulder strap and belt, with a hammered buckle.
+        Paint.Limb(this, [new(-12.5f, -67f), new(-6.2f, -62.4f), new(0f, -57.4f), new(7f, -52f), new(13.5f, -47f)], 5f, 5f, C(Palette.Leather), CharacterMaterial.Leather, 1.5f);
+        ReadOnlySpan<Vector2> belt =
+        [
+            new(-17.6f, -48.6f), new(-9f, -48f), new(0f, -47.6f), new(9f, -48f), new(17.4f, -48.8f), new(17.9f, -41.4f), new(9f, -40.6f), new(0f, -40.2f), new(-9f, -40.6f), new(-18f, -41.2f),
+        ];
         Paint.Poly(this, belt, C(Palette.Leather.Darkened(0.06f)), CharacterMaterial.Leather, 1.9f);
-        Paint.Hatch(this, [new(-16f, -46.6f), new(-6f, -46f), new(9f, -46.2f), new(16f, -46.6f)], C(Palette.FurTrim) with { A = 0.45f }, 1f);
         ReadOnlySpan<Vector2> buckle = [new(-3.8f, -50f), new(6.2f, -50.2f), new(6.6f, -39.6f), new(-3.6f, -39.2f)];
         Paint.Poly(this, buckle, C(Palette.Gold), CharacterMaterial.Metal, 1.8f, 0f, 0.34f);
-        DrawRect(new Rect2(-0.8f, -47f, 4.4f, 4.6f), C(Palette.HelmetDark.Darkened(0.35f)));
-        Toon.Glint(this, new Vector2(-1.8f, -48.2f), new Vector2(3.2f, -48.4f), 1.3f, 0.7f);
+        Paint.Patch(this, [new(-0.8f, -47f), new(3.6f, -47f), new(3.6f, -42.4f), new(-0.8f, -42.4f)], C(Palette.HelmetDark.Darkened(0.35f)));
+        Paint.Glint(this, new Vector2(-1.8f, -48.2f), new Vector2(3.2f, -48.4f), 1.3f, 0.7f);
 
         // Fur collar.
         ReadOnlySpan<Vector2> collar =
@@ -508,8 +561,8 @@ public partial class PlayerVisual : Node2D
         Vector2 J(float x, float y, float s) => hand + new Vector2(5f, 0f) + new Vector2(x, y).Rotated(a * s);
         Paint.Poly(this, [J(0f, 0.5f, -1f), J(3f, -6f, -1f), J(15f, -6.5f, -1f), J(24f, -1f, -1f), J(12f, -0.5f, -1f)], Palette.Metal, CharacterMaterial.Metal, 1.8f);
         Paint.Poly(this, [J(0f, -0.5f, 1f), J(12f, 0.5f, 1f), J(24f, 1f, 1f), J(15f, 6.5f, 1f), J(3f, 6f, 1f)], Palette.Metal.Darkened(0.12f), CharacterMaterial.Metal, 1.8f);
-        Toon.Circle(this, hand + new Vector2(6f, 0f), 2.6f, Palette.Metal, 1.4f);
-        DrawFist(hand + new Vector2(-6f, 2.5f), Vector2.Right);
+        Paint.Blob(this, hand + new Vector2(6f, 0f), new Vector2(2.6f, 2.6f), Palette.Metal, CharacterMaterial.Metal, 1.4f);
+        DrawFist(hand + new Vector2(-6f, 2.5f), Vector2.Right, Palette.Skin);
     }
 
     /// <summary>Head in its own frame: the neck is the pivot, hair and helmet follow.</summary>
@@ -518,42 +571,47 @@ public partial class PlayerVisual : Node2D
         var sway = G(_hair.Offset);
         DrawBackHair(sway);
 
-        // Ear behind the cheek.
-        Paint.Blob(this, new Vector2(-17.5f, -82f), new Vector2(5.4f, 6.4f), C(Palette.Skin), CharacterMaterial.Skin, 1.9f, -0.2f);
-        DrawArc(new Vector2(-17.6f, -82f), 2.6f, 0.4f, 2.9f, 6, C(Palette.SkinShade.Darkened(0.18f)), 1.5f, true);
-
         ReadOnlySpan<Vector2> face =
         [
             new(-18.5f, -98f), new(3f, -101f), new(24f, -98f), new(27f, -86f),
-            new(25f, -72f), new(15.5f, -63f), new(2f, -62.4f), new(-12.5f, -66.5f), new(-19.8f, -79f),
+            new(25f, -72f), new(15.5f, -63f), new(2f, -62.4f), new(-12f, -66.5f), new(-17.4f, -74.6f),
+            // The ear is part of the same outline.
+            new(-20.4f, -75.4f), new(-23.4f, -80f), new(-22.8f, -85.4f), new(-19f, -87.6f),
         ];
-        Paint.Smooth(this, face, C(Palette.Skin), CharacterMaterial.Skin, 2.4f, 0f, 0.13f, 70f);
-        // Painted shadows: under the helmet, jaw, and the cheeks' blush.
-        this.SpanColoredPolygon([new(-18.6f, -97f), new(25f, -97f), new(26.4f, -90.4f), new(12f, -92.6f), new(-4f, -92.2f), new(-19f, -88.5f)], C(Palette.SkinShade.Darkened(0.08f)) with { A = 0.62f });
-        this.SpanColoredPolygon([new(-18.8f, -84f), new(-14f, -86f), new(-11.5f, -73f), new(1f, -65f), new(1f, -63.6f), new(-12f, -67.4f), new(-18.4f, -77f)], C(Palette.SkinShade) with { A = 0.6f });
-        Toon.Glow(this, new Vector2(20f, -72.5f), 7.5f, C(Palette.SkinBlush) with { A = 0.75f });
-        Toon.Glow(this, new Vector2(-5f, -72f), 7.5f, C(Palette.SkinBlush) with { A = 0.7f });
-        Paint.Hatch(this,
-        [
-            new(-9f, -72.6f), new(-7.4f, -70.4f), new(-6f, -73f), new(-4.4f, -70.8f), new(-3f, -73.2f), new(-1.4f, -71f), // cheek hatching
-            new(-16f, -76f), new(-13f, -73f), new(-15f, -72.6f), new(-11.6f, -69.6f),
-        ], C(Palette.SkinShade.Darkened(0.3f)) with { A = 0.7f }, 1.1f);
+        var skin = C(Palette.Skin);
+        Paint.Smooth(this, face, skin, CharacterMaterial.Skin, 2.4f, 0f, 0.2f, 70f);
+        Paint.Line(this, [new(-17.6f, -84f), new(-19.4f, -84f), new(-20.6f, -82.6f), new(-20.7f, -80.8f), new(-19.7f, -79f), new(-18.2f, -78.3f)], Paint.Seam(skin), 1.2f);
+        if (!Paint.Inking)
+        {
+            // Shadow of the helmet, and blush.
+            this.SpanPolygon([new(-18.6f, -97f), new(25f, -97f), new(26.6f, -88f), new(4f, -91f), new(-19.4f, -86f)],
+                [C(Palette.SkinShade.Darkened(0.15f)) with { A = 0.75f }, C(Palette.SkinShade.Darkened(0.15f)) with { A = 0.75f }, C(Palette.SkinShade) with { A = 0f }, C(Palette.SkinShade) with { A = 0f }, C(Palette.SkinShade) with { A = 0f }]);
+            Toon.Glow(this, new Vector2(20f, -72.5f), 7.5f, C(Palette.SkinBlush) with { A = 0.75f });
+            Toon.Glow(this, new Vector2(-5f, -72f), 8.5f, C(Palette.SkinBlush) with { A = 0.7f });
+        }
 
         DrawSideHair(sway);
-        if (dead)
+        if (!Paint.Inking)
         {
-            Toon.Circle(this, new Vector2(5f, -83f), 9f, Palette.White, 2.2f);
-            Toon.Circle(this, new Vector2(20f, -82.5f), 7.8f, Palette.White, 2.2f);
-            Toon.DeadEye(this, new Vector2(5f, -83f), 4.4f);
-            Toon.DeadEye(this, new Vector2(20f, -82.5f), 3.8f);
-            DrawMouth(new Vector2(13f, -69.2f), 0.55f, 5f, -0.8f, 0f);
+            if (dead)
+            {
+                Paint.Oval(this, new Vector2(5f, -83f), new Vector2(9f, 9f), Palette.White, 2.4f);
+                Paint.Oval(this, new Vector2(20f, -82.5f), new Vector2(7.8f, 7.8f), Palette.White, 2.4f);
+                Toon.DeadEye(this, new Vector2(5f, -83f), 4.4f);
+                Toon.DeadEye(this, new Vector2(20f, -82.5f), 3.8f);
+                DrawMouth(new Vector2(13f, -69.2f), 0.55f, 5f, -0.8f, 0f);
+            }
+            else DrawFace();
         }
-        else DrawFace();
 
-        Paint.Blob(this, new Vector2(27f, -75.6f), new Vector2(5f, 4.2f), C(Palette.Skin.Lerp(Palette.SkinBlush, 0.18f)), CharacterMaterial.Skin, 1.8f);
-        Toon.Glint(this, new Vector2(25.6f, -77.6f), new Vector2(27.4f, -78f), 1.3f, dead ? 0.1f : 0.6f);
+        Paint.Blob(this, new Vector2(27f, -75.6f), new Vector2(5f, 4.2f), C(Palette.Skin.Lerp(Palette.SkinBlush, 0.18f)), CharacterMaterial.Skin, 1.9f);
+        Paint.Glint(this, new Vector2(25.6f, -77.6f), new Vector2(27.4f, -78f), 1.3f, dead ? 0.1f : 0.6f);
 
-        if (helmet) DrawHelmet();
+        if (!helmet) return;
+        // Heavy helmet: hops a little on the head at each shock.
+        Paint.Place(this, _head * new Transform2D(sway.X * 0.008f, new Vector2(0f, Mathf.Clamp(-MathF.Abs(sway.Y) * 0.35f, -2f, 0f))));
+        DrawHelmet();
+        Paint.Place(this, _head);
     }
 
     private void DrawBackHair(Vector2 sway)
@@ -565,17 +623,18 @@ public partial class PlayerVisual : Node2D
             S(-26f, -71.5f, 1.05f), S(-18.5f, -71.5f, 0.6f), S(-17.5f, -66f, 0.85f), new(-10f, -72f),
         ];
         Paint.Poly(this, hair, C(Palette.Hair), CharacterMaterial.Fur, 2.1f, 1.1f, 0.26f, 44f);
-        Paint.Hatch(this, [new(-15f, -90f), S(-22f, -88f, 0.4f), new(-15f, -83f), S(-24f, -80f, 0.6f), new(-14f, -76f), S(-21.5f, -73.5f, 0.7f)], C(Palette.HairDark), 1.5f);
     }
 
     /// <summary>Locks coming out of the helmet, over the temple and the forehead.</summary>
     private void DrawSideHair(Vector2 sway)
     {
         Vector2 S(float x, float y, float k) => new(x + sway.X * k, y + sway.Y * k);
-        ReadOnlySpan<Vector2> temple = [new(-20.5f, -96f), new(-9f, -96f), S(-10.5f, -88.5f, 0.2f), S(-12.6f, -90f, 0.2f), S(-15f, -80.5f, 0.5f), S(-17f, -87f, 0.3f), S(-21.5f, -84f, 0.45f)];
-        Paint.Poly(this, temple, C(Palette.Hair), CharacterMaterial.Fur, 1.7f, 1.4f, 0.24f, 44f);
-        ReadOnlySpan<Vector2> bangs = [new(-8f, -96f), new(9f, -97f), S(5.4f, -91.6f, 0.2f), new(3.4f, -93.6f), S(-0.6f, -89.6f, 0.3f), new(-2.4f, -93f), S(-6.4f, -89.8f, 0.3f)];
-        Paint.Poly(this, bangs, C(Palette.Hair.Darkened(0.08f)), CharacterMaterial.Fur, 1.5f, 1.4f, 0.24f, 44f);
+        ReadOnlySpan<Vector2> locks =
+        [
+            new(-20.5f, -97f), new(9f, -98f), S(5.4f, -91.6f, 0.2f), new(3.4f, -93.6f), S(-0.6f, -89.6f, 0.3f), new(-2.8f, -93f), S(-7f, -89f, 0.3f), new(-9.4f, -91.6f),
+            S(-12f, -86.5f, 0.35f), S(-13.6f, -89f, 0.25f), S(-16f, -80.5f, 0.5f), S(-17.6f, -86.6f, 0.3f), S(-21.8f, -83f, 0.45f),
+        ];
+        Paint.Poly(this, locks, C(Palette.Hair), CharacterMaterial.Fur, 1.7f, 1.4f, 0.24f, 44f);
     }
 
     private void DrawFace()
@@ -671,17 +730,17 @@ public partial class PlayerVisual : Node2D
 
         Paint.Poly(this, dome, C(Palette.Helmet), CharacterMaterial.Metal, 2.5f, 0.2f, 0.32f);
         // Shadow side of the plates, then the seams.
-        this.SpanColoredPolygon([new(16f, -113.6f), new(22f, -109f), new(26.8f, -101f), new(27.4f, -97f), new(17f, -97f), new(18.6f, -105f)], C(Palette.HelmetDark) with { A = 0.45f });
-        this.SpanPolyline([new(-8f, -114f), new(-11.4f, -107f), new(-12.4f, -99f)], C(Palette.HelmetDark.Darkened(0.35f)), 1.5f, true);
-        this.SpanPolyline([new(14f, -114f), new(17.4f, -107f), new(18.4f, -99f)], C(Palette.HelmetDark.Darkened(0.35f)), 1.5f, true);
+        Paint.Patch(this, [new(16f, -113.6f), new(22f, -109f), new(26.8f, -101f), new(27.4f, -97f), new(17f, -97f), new(18.6f, -105f)], C(Palette.HelmetDark) with { A = 0.45f });
+        Paint.Line(this, [new(-8f, -114f), new(-11.4f, -107f), new(-12.4f, -99f)], C(Palette.HelmetDark.Darkened(0.35f)), 1.4f);
+        Paint.Line(this, [new(14f, -114f), new(17.4f, -107f), new(18.4f, -99f)], C(Palette.HelmetDark.Darkened(0.35f)), 1.4f);
         Paint.Limb(this, [new(3f, -115.6f), new(3.4f, -107f), new(3.2f, -99f)], 4.6f, 5.4f, C(Palette.HelmetDark.Lightened(0.1f)), CharacterMaterial.Metal, 1.3f);
         Paint.Hatch(this,
         [
             new(-7f, -107.4f), new(-3f, -104.4f), new(-5.6f, -103.6f), new(-4.2f, -108.4f), // battle scar
             new(21f, -106f), new(23.4f, -102.6f), new(19.6f, -103.4f), new(21.6f, -100.4f),
         ], C(Palette.HelmetDark.Darkened(0.5f)) with { A = 0.75f }, 1.2f);
-        Toon.Glint(this, new Vector2(-16.4f, -104.5f), new Vector2(-11.5f, -110.6f), 3f, _death is null ? 0.6f : 0.1f);
-        Toon.Glint(this, new Vector2(7.6f, -112.4f), new Vector2(10.6f, -111.2f), 1.8f, _death is null ? 0.55f : 0.1f);
+        Paint.Glint(this, new Vector2(-16.4f, -104.5f), new Vector2(-11.5f, -110.6f), 3f, _death is null ? 0.6f : 0.1f);
+        Paint.Glint(this, new Vector2(7.6f, -112.4f), new Vector2(10.6f, -111.2f), 1.8f, _death is null ? 0.55f : 0.1f);
 
         ReadOnlySpan<Vector2> band =
         [
@@ -689,7 +748,8 @@ public partial class PlayerVisual : Node2D
             new(28.8f, -89.6f), new(16f, -93f), new(3f, -94f), new(-10f, -93f), new(-23.2f, -89.6f),
         ];
         Paint.Poly(this, band, C(Palette.HelmetDark.Lightened(0.05f)), CharacterMaterial.Metal, 2.1f, 0f, 0.26f);
-        this.SpanPolyline([new(-20.6f, -96.2f), new(-10f, -98.8f), new(3f, -99.8f), new(16f, -98.8f), new(26.4f, -96.2f)], C(Palette.Helmet.Lightened(0.3f)) with { A = 0.8f }, 1.3f, true);
+        if (Paint.Inking) return;
+        Paint.Line(this, [new(-20.6f, -96.2f), new(-10f, -98.8f), new(3f, -99.8f), new(16f, -98.8f), new(26.4f, -96.2f)], C(Palette.Helmet.Lightened(0.3f)) with { A = 0.8f }, 1.3f);
 
         // Rivets: one draw call for the ink, one for the metal.
         Span<Vector2> rivets = stackalloc Vector2[5];
@@ -699,7 +759,7 @@ public partial class PlayerVisual : Node2D
             rivets[i] = new Vector2(3f + k * 20.5f, -96.9f + k * k * 2.9f);
         }
 
-        Toon.JointDiscs(this, rivets, 2.4f, Palette.Ink);
+        Toon.JointDiscs(this, rivets, 2.3f, Paint.Seam(C(Palette.HelmetDark)));
         Toon.JointDiscs(this, rivets, 1.5f, C(Palette.Metal.Lightened(0.15f)));
     }
 
@@ -716,7 +776,7 @@ public partial class PlayerVisual : Node2D
     /// <summary>Knobbly spiked bat, drawn in its own frame: the wood grain turns with it.</summary>
     private void DrawBat(Transform2D parent, Vector2 hand, float angle)
     {
-        DrawSetTransformMatrix(parent * new Transform2D(angle, hand));
+        Paint.Place(this, parent * new Transform2D(angle, hand));
         ReadOnlySpan<float> at = [31f, 41f, 51f, 59f];
         ReadOnlySpan<float> len = [8f, 9.4f, 10f, 7.6f];
         for (int i = 0; i < at.Length; i++)
@@ -735,16 +795,19 @@ public partial class PlayerVisual : Node2D
         ];
         Paint.Smooth(this, club, C(Palette.Bat), CharacterMaterial.Wood, 2.3f, 0f, 0.3f, 64f);
         // Knots and nail heads.
-        Toon.Ellipse(this, new Vector2(44f, 1.5f), new Vector2(4.2f, 2.6f), C(Palette.BatDark), 1.1f);
+        Paint.Blob(this, new Vector2(44f, 1.5f), new Vector2(4.2f, 2.6f), C(Palette.BatDark), CharacterMaterial.Wood, 1.1f);
         Paint.Hatch(this, [new(38f, 4.6f), new(50f, 5f), new(39f, -2.4f), new(49f, -2.6f), new(56f, -4f), new(64f, -3.4f)], C(Palette.BatDark.Darkened(0.2f)), 1.3f);
-        Toon.JointDiscs(this, [new(36f, -3.4f), new(56f, 3.6f), new(62f, -0.6f)], 1.9f, Palette.Ink);
-        Toon.JointDiscs(this, [new(35.8f, -3.7f), new(55.8f, 3.3f), new(61.8f, -0.9f)], 1.1f, Palette.Metal);
+        if (!Paint.Inking)
+        {
+            Toon.JointDiscs(this, [new(36f, -3.4f), new(56f, 3.6f), new(62f, -0.6f)], 1.8f, Paint.Seam(C(Palette.Bat)));
+            Toon.JointDiscs(this, [new(35.8f, -3.7f), new(55.8f, 3.3f), new(61.8f, -0.9f)], 1.1f, Palette.Metal);
+        }
 
         // Leather wrap and pommel.
         Paint.Limb(this, [new(-8f, 0f), new(0f, 0f), new(9f, 0f)], 8.6f, 9f, C(Palette.Leather), CharacterMaterial.Leather, 1.3f);
         Paint.Hatch(this, [new(-6f, 4f), new(-3.4f, -4f), new(-1.6f, 4.2f), new(1f, -4.2f), new(2.8f, 4.3f), new(5.4f, -4.3f), new(7f, 4.3f), new(9.4f, -4.4f)], C(Palette.BatDark), 1.4f);
-        Toon.Circle(this, new Vector2(-10.5f, 0f), 4.6f, C(Palette.BatDark), 1.8f);
-        DrawSetTransformMatrix(parent);
+        Paint.Blob(this, new Vector2(-10.5f, 0f), new Vector2(4.6f, 4.6f), C(Palette.BatDark), CharacterMaterial.Wood, 1.8f);
+        Paint.Place(this, parent);
     }
 
     /// <summary>Motion smear behind the bat: a fan fading from the leading edge.</summary>
@@ -783,7 +846,8 @@ public partial class PlayerVisual : Node2D
                 _tint = c => charred.Lerp(c, 0.08f);
                 float y = MathF.Min(0f, -260f * t + 520f * t * t);
                 // Soot from head to toe: wide white eyes with crossed pupils, helmet gone, frizzled hair instead.
-                DrawBody(new Transform2D(0f, new Vector2(f, 1f), 0f, new Vector2(0f, y)), dead: true, helmet: false);
+                PaintBody(new Transform2D(0f, new Vector2(f, 1f), 0f, new Vector2(0f, y)), dead: true, helmet: false);
+                DrawSetTransformMatrix(_head);
                 Paint.Fluff(this, new Vector2(2f, -101f), new Vector2(25f, 13f), charred, 4.5f, 8, 7, 2.6f);
                 DrawSetTransform(Vector2.Zero, 0f, Vector2.One);
 
@@ -804,8 +868,14 @@ public partial class PlayerVisual : Node2D
                 // Viking helmet with curved horns flies off spinning.
                 _tint = c => c;
                 var hp = new Vector2(-60f * t * f, -120f - 420f * t + 700f * t * t);
-                DrawSetTransformMatrix(new Transform2D(t * 9f, hp).TranslatedLocal(new Vector2(-3f, 105f)));
+                var flying = new Transform2D(t * 9f, hp).TranslatedLocal(new Vector2(-3f, 105f));
+                Paint.BeginInk();
+                Paint.Place(this, flying);
                 DrawHelmet();
+                Paint.BeginFill(this, hp, 24f);
+                Paint.Place(this, flying);
+                DrawHelmet();
+                Paint.End();
                 DrawSetTransform(Vector2.Zero, 0f, Vector2.One);
                 break;
             }
@@ -814,7 +884,7 @@ public partial class PlayerVisual : Node2D
                 var water = cause == DeathCause.Toxic ? Palette.Acid : World.SeaNode.Surface;
                 _tint = c => c.Lerp(water, 0.5f);
                 float sink = MathF.Min(t, 0.8f) * 150f;
-                DrawBody(new Transform2D(0.15f * MathF.Sin(t * 12f), new Vector2(f, 1f), 0f, new Vector2(0f, sink)), dead: true);
+                PaintBody(new Transform2D(0.15f * MathF.Sin(t * 12f), new Vector2(f, 1f), 0f, new Vector2(0f, sink)), dead: true);
                 DrawSetTransform(Vector2.Zero, 0f, Vector2.One);
                 for (int i = 0; i < 6; i++)
                 {
@@ -825,7 +895,7 @@ public partial class PlayerVisual : Node2D
             }
             case DeathCause.Chomped or DeathCause.Crushed:
             {
-                DrawBody(new Transform2D(0f, new Vector2(1.5f * f, 0.32f), 0f, Vector2.Zero), dead: true);
+                PaintBody(new Transform2D(0f, new Vector2(1.5f * f, 0.32f), 0f, Vector2.Zero), dead: true);
                 DrawSetTransform(Vector2.Zero, 0f, Vector2.One);
                 Span<Vector2> star = stackalloc Vector2[10];
                 for (int i = 0; i < 3; i++)
@@ -839,7 +909,7 @@ public partial class PlayerVisual : Node2D
             {
                 float down = MathF.Min(t, 0.6f) * 320f;
                 var pulled = new Transform2D(0.4f * MathF.Sin(t * 20f), new Vector2(f, 1f), 0f, new Vector2(0f, down));
-                DrawBody(pulled, dead: true);
+                PaintBody(pulled, dead: true);
                 DrawSetTransformMatrix(pulled);
                 Paint.Limb(this, [new(-30f, -20f), new(-10f, -40f), new(20f, -30f), new(28f, -55f), new(5f, -70f)], 15f, 9f, Palette.Octopus, CharacterMaterial.Slick, 3f);
                 DrawSetTransform(Vector2.Zero, 0f, Vector2.One);
@@ -851,7 +921,7 @@ public partial class PlayerVisual : Node2D
             {
                 _tint = c => c.Lerp(Palette.LavaSurface, 0.72f);
                 float sink = MathF.Min(t, 0.8f) * 140f;
-                DrawBody(new Transform2D(0.2f * MathF.Sin(t * 16f), new Vector2(f, 1f), 0f, new Vector2(0f, sink)), dead: true);
+                PaintBody(new Transform2D(0.2f * MathF.Sin(t * 16f), new Vector2(f, 1f), 0f, new Vector2(0f, sink)), dead: true);
                 DrawSetTransform(Vector2.Zero, 0f, Vector2.One);
                 for (int i = 0; i < 6; i++)
                 {
@@ -863,7 +933,7 @@ public partial class PlayerVisual : Node2D
             case DeathCause.BuffCat:
             {
                 float fly = t * 420f;
-                DrawBody(new Transform2D(-f * t * 14f, new Vector2(f * 1.15f, 0.65f), 0f, new Vector2(-f * fly, -120f * t + 320f * t * t)), dead: true);
+                PaintBody(new Transform2D(-f * t * 14f, new Vector2(f * 1.15f, 0.65f), 0f, new Vector2(-f * fly, -120f * t + 320f * t * t)), dead: true);
                 DrawSetTransform(Vector2.Zero, 0f, Vector2.One);
                 break;
             }
@@ -872,7 +942,7 @@ public partial class PlayerVisual : Node2D
                 var charred = new Color("24181a");
                 _tint = c => charred.Lerp(c, 0.12f);
                 var zapped = new Transform2D(0f, new Vector2(f, 1f), 0f, Vector2.Zero);
-                DrawBody(zapped, dead: true);
+                PaintBody(zapped, dead: true);
                 DrawSetTransformMatrix(zapped);
                 DrawLine(new Vector2(-50f, -52f), new Vector2(50f, -52f), Palette.LaserRed with { A = 1f - MathF.Min(1f, t * 1.2f) }, 8f, true);
                 DrawSetTransform(Vector2.Zero, 0f, Vector2.One);

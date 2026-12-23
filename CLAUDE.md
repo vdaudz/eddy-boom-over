@@ -22,6 +22,7 @@ godot --path game                                    # jouer
 godot --path game -- --screenshots=$PWD/artifacts/screenshots   # captures pour les PR
 godot --path game -- --fxshots=$PWD/artifacts/fx                # gros plans persos/effets (spec 007)
 godot --path game --fixed-fps 60 -- --charshots=$PWD/artifacts/char   # persos : gros plans + bandes image par image (spec 019) ; --only=eddy|chat|plante|pieuvre|enfer|plage
+godot --path game --fixed-fps 60 --write-movie $PWD/artifacts/eddy.avi -- --level=1-1 --charreel   # tous les mouvements d'Eddy en gros plan, puis au ralenti
 godot --path game -- --level=P-1                                 # démarrer sur un niveau (1-1, P-1, 2-1)
 godot --path game -- --magicshots=$PWD/artifacts/magic           # captures magie ; ajouter --level=P-1 pour la plage
 godot --path game --write-movie $PWD/artifacts/run.avi -- --level=P-1 --demo   # vidéo de gameplay ; --magicreel : effets magiques
@@ -36,7 +37,8 @@ godot --path game -- --perfdiag                                  # coût de chaq
 - `game/scripts/Actors|World|UI|Fx` : nœuds Godot, dessin procédural (`Render/Toon.cs` : trait noir épais + aplats).
 - Pas de `.tscn` par entité : tout est construit depuis `LevelLayout` par `LevelBuilder`.
 - Personnages (spec 019) : `Render/Paint` (matières, membres en un seul maillage ; appeler `Paint.Setup(this)` dans `_Ready`), poses et inertie dans
-  `Core/Animation`. Horloge d'animation des ennemis : `ActorClock.Step(delta)` dans `_Process`, phases accumulées (jamais `temps × vitesse variable`).
+  `Core/Animation`. Eddy est dessiné d'un seul tenant : `Paint.BeginInk/BeginFill/End` (contour noir de la silhouette seule), `Paint.Place`
+  au lieu de `DrawSetTransformMatrix`, torse plié par `SpineWarp`. Horloge d'animation des ennemis : `ActorClock.Step(delta)` dans `_Process`, phases accumulées (jamais `temps × vitesse variable`).
 - Performance (spec 011) : Godot n'agrège pas les polygones (1 polygone = 1 appel de dessin). Le décor fixe implémente
   `IBakedArt` et est précuit par `Render/StaticArtBaker` ; les nœuds animés se redessinent dans `_Process`, jamais au tick.
 

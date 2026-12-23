@@ -42,6 +42,7 @@ public class EddyAnimatorTests
                 Near(l.BackHand, p.BackHand, "back hand", i);
                 Near(l.Head, p.Head, "head", i);
                 Near(l.Hips, p.Hips, "hips", i);
+                Assert.True(MathF.Abs(l.HipTilt - p.HipTilt) < 0.2f, $"hips snap at {i}: {l.HipTilt} -> {p.HipTilt}");
                 Assert.True(MathF.Abs(l.BatAngle - p.BatAngle) < 0.45f, $"bat jumps at {i}: {l.BatAngle} -> {p.BatAngle}");
             }
 
@@ -71,6 +72,26 @@ public class EddyAnimatorTests
         }
 
         Assert.True(active >= 8);
+    }
+
+    [Fact]
+    public void CP16_The_body_undulates_hips_and_chest_do_not_lean_together()
+    {
+        // Running: the bend changes side of its mean over a stride; the swing uncoils from the hips.
+        var anim = new EddyAnimator();
+        float min = 9f, max = -9f;
+        for (int i = 0; i < 90; i++)
+        {
+            var p = anim.Update(Dt, Run(540f));
+            if (i < 30) continue;
+            min = MathF.Min(min, p.Torso - p.HipTilt);
+            max = MathF.Max(max, p.Torso - p.HipTilt);
+        }
+
+        Assert.True(max - min > 0.12f, $"stiff run: {min}..{max}");
+        var wound = EddyPoser.Evaluate(Idle with { SwingProgress = 0.05f }, 0f, 0f);
+        var hit = EddyPoser.Evaluate(Idle with { SwingProgress = 0.45f }, 0f, 0f);
+        Assert.True(wound.Torso - wound.HipTilt < -0.15f && hit.Torso - hit.HipTilt > 0.15f);
     }
 
     [Fact]

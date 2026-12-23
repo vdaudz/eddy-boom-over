@@ -165,6 +165,55 @@ public partial class DevDirector
         P.Respawn(new Vector2(x, y));
     }
 
+    /// <summary><c>--charreel</c>: same script every time, so that two versions can be compared side by side.</summary>
+    private async Task EddyReel()
+    {
+        foreach (var layer in _w.GetChildren().OfType<CanvasLayer>())
+            if (layer is not World.BackgroundNode) layer.Visible = false;
+        foreach (var cat in _w.Nodes.Cats) cat.Model.Hex();
+        float x = _w.Layout.PlayerSpawn.X, y = _w.Layout.PlayerSpawn.Y;
+        // A child of the player: the camera never lags behind the action.
+        var close = new Camera2D { Zoom = new Vector2(4f, 4f), Position = new Vector2(0f, -62f), IgnoreRotation = true };
+        P.AddChild(close);
+        close.MakeCurrent();
+        Teleport(x, y);
+        await Seconds(1.2f);
+        await Moves();
+        if (_w.Layout.Climbables.Count > 0)
+        {
+            var c = _w.Layout.Climbables[0].Rect;
+            Teleport(c.Center.X, c.Bottom - 10f);
+            Hold(Move(0f, -1f));
+            await Seconds(0.9f);
+            Release();
+        }
+
+        Teleport(x, y);
+        P.StartDefuse();
+        await Seconds(1f);
+        Engine.TimeScale = 0.3;
+        await Moves();
+        Engine.TimeScale = 1.0;
+
+        async Task Moves()
+        {
+            Teleport(x, y);
+            Hold(Move(1f));
+            await Seconds(0.75f);
+            Hold(Move(-1f));
+            await Seconds(0.6f);
+            Release();
+            await Seconds(0.35f);
+            Hold(JumpWhile(0f), 0.3f);
+            await Seconds(0.45f);
+            Hold(JumpWhile(0f), 0.1f);
+            await Until(P.IsOnFloor, 2f);
+            await Seconds(0.4f);
+            Hold(Attack, 0.05f);
+            await Seconds(0.6f);
+        }
+    }
+
     private async Task ChomperStrips()
     {
         var chomper = _w.Nodes.Chompers[0];

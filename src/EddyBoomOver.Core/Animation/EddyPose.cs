@@ -22,13 +22,14 @@ public struct EddyPose
     public Vector2 BackHand;    // from the back shoulder
     public float BatAngle;
     public float BatStow;       // 0 in hand, 1 on the back
-    public float Torso;         // lean in radians, > 0 forward
+    public float Torso;         // lean of the chest in radians, > 0 forward
+    public float HipTilt;       // lean of the hips: the spine bends in between (CP-15)
+    public float Stretch;       // 0 at rest, > 0 longer and thinner torso
     public Vector2 Head;        // offset from the rest place
     public float HeadTilt;
 
     // --- Face ---
     public Vector2 Look;        // -1 .. 1
-    public float Brow;          // 1 angry, -1 worried
     public float Pupil;         // share of the eye radius
     public float EyeWide;       // eye scale
     public float MouthOpen;     // 0 closed, 1 screaming

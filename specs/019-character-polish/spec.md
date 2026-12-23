@@ -34,6 +34,19 @@ animation **fluide et réactive** (transitions courtes, inertie des accessoires,
 | CP-12 | les 7 personnages | en jeu | matières lisibles, ancrées au corps (elles ne « nagent » pas), lavis d'ombre cohérents, encre nette | manuel (`--charshots`) |
 | CP-13 | règles, hitboxes, physique | — | aucun changement : tests et `--selftest` existants verts | CI |
 
+### Révision 2 — un personnage d'un seul tenant
+
+> Retour joueur : « ça rajoute des détails, mais les personnages sont encore formés de formes séparées, au lieu de former un
+> tout intégré, fondu et cohérent » · « je n'aime pas les sourcils ajoutés ».
+> Choix sur planche : **contour unique** (piste A), **corps souple**, **Eddy d'abord** puis les 6 autres après validation.
+
+| ID    | Étant donné | Quand | Alors | Test |
+|-------|-------------|-------|-------|------|
+| CP-14 | Eddy, dans toutes ses poses | on le dessine | l'encre noire n'entoure que la **silhouette entière**, en un seul appel de dessin ; entre deux parties il ne reste qu'un trait fin dans une teinte de la matière, et aucun entre deux morceaux de la même matière (main et bras, manche et tunique, oreille et visage) ; une seule lumière éclaire tout le corps | manuel (`--charshots`) |
+| CP-15 | la colonne vertébrale (`SpineWarp`) | le torse se penche, se courbe ou s'étire | le torse se **plie progressivement** du bassin à la nuque, sans pli ni déchirure ; droit, il est inchangé ; au-dessus de la nuque, la tête et les épaules restent rigides ; étiré, il s'amincit | `SpineWarpTests.CP15_*` |
+| CP-16 | Eddy au repos, en course, en saut, à la batte | la pose évolue | le bassin et la nuque n'ont pas le même angle (le corps ondule) ; la batte reste exactement sur son angle de référence (CP-07) | `EddyAnimatorTests.CP16_*` |
+| CP-17 | le visage d'Eddy | en jeu | pas de sourcils | manuel |
+
 ## Hors périmètre
 - Décor, HUD, objets (TNT, grenades, collectibles), effets, audio.
 - Taille et proportions des personnages, hitboxes, vitesses.
@@ -48,5 +61,9 @@ animation **fluide et réactive** (transitions courtes, inertie des accessoires,
 - **Poses** : `Core/Animation/EddyPose` (structure de nombres), `EddyPoser` (pose cible, fonction pure de l'état),
   `PoseBlend` (*inertialisation* : l'écart à la nouvelle cible est capturé puis amorti ; la cible n'est jamais filtrée,
   donc pas de retard), `EddyAnimator` (assemblage).
+- **Contour unique** (CP-14) : le corps est dessiné deux fois. Première passe : `Paint` accumule l'encre de toutes les parties
+  dans une seule liste de triangles. Deuxième passe : les remplissages la recouvrent, et seule la bordure extérieure dépasse.
+- **Corps souple** (CP-15) : `Core/Animation/SpineWarp` courbe les sommets des vêtements après le calcul des coordonnées de
+  texture : la matière se plie avec le corps.
 - `FollowThrough` : ressort amorti piloté par la vitesse du corps, résolu sous forme exacte (indépendant des fps).
 - Nouvel outil `--charshots=DIR` : gros plans des personnages, et bandes image par image des transitions.
