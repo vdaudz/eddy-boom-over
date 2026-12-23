@@ -170,6 +170,7 @@ public partial class ChomperNode : Node2D, IAnimatedActor
 
         // Bulging yellow eyes on curved stalks with fierce brows.
         var eyeBase = hinge + new Vector2(10f, -18f).Rotated(upA * 0.5f);
+        Span<Vector2> pupilPts = stackalloc Vector2[12];
         for (int i = 0; i < 2; i++)
         {
             var e = eyeBase + new Vector2(i * 17f - 6f, -15f - i * 4f);
@@ -180,7 +181,7 @@ public partial class ChomperNode : Node2D, IAnimatedActor
                 // Slitted, wary eyes that widen before the bite.
                 Paint.Oval(this, e, new Vector2(10.2f, 10.2f), Palette.CatEye, 2.2f);
                 var pupil = e + new Vector2(3.6f, 0.8f + 2f * open);
-                this.SpanColoredPolygon(Toon.EllipsePoints(stackalloc Vector2[12], pupil, new Vector2(2.4f + 1.4f * open, 5.4f)), Palette.Ink);
+                this.SpanColoredPolygon(Toon.EllipsePoints(pupilPts, pupil, new Vector2(2.4f + 1.4f * open, 5.4f)), Palette.Ink);
                 DrawCircle(pupil + new Vector2(-1.4f, -2.6f), 1.7f, Palette.White);
                 DrawLine(e + new Vector2(-10.5f, -10.5f), e + new Vector2(9.5f, -3f - 3f * open), Palette.Ink, 2.8f, true);
             }

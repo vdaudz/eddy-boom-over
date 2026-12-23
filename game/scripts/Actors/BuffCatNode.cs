@@ -322,11 +322,12 @@ public partial class BuffCatNode : CharacterBody2D, IAnimatedActor
         {
             float cycle = (_anim * 0.3f + Id * 0.4f) % 1f;
             float open = cycle < 0.95f ? 1f : MathF.Abs(cycle - 0.975f) / 0.025f;
+            Span<Vector2> pupilPts = stackalloc Vector2[10];
             for (int i = 0; i < 2; i++)
             {
                 var e = i == 0 ? eL : eR;
                 Paint.Oval(this, e, new Vector2(5.8f, MathF.Max(1f, 5.8f * open)), Palette.CatEye, 1.8f);
-                this.SpanColoredPolygon(Toon.EllipsePoints(stackalloc Vector2[10], e + new Vector2(1.5f, 0.2f), new Vector2(2.3f, MathF.Max(0.6f, 2.5f * open))), Palette.Ink);
+                this.SpanColoredPolygon(Toon.EllipsePoints(pupilPts, e + new Vector2(1.5f, 0.2f), new Vector2(2.3f, MathF.Max(0.6f, 2.5f * open))), Palette.Ink);
                 if (open > 0.5f) DrawCircle(e + new Vector2(0.7f, -0.8f), 0.8f, Palette.White);
             }
 
