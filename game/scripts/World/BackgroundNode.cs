@@ -45,6 +45,12 @@ public partial class BackgroundNode : CanvasLayer
         var washMat = ProceduralMaterials.Backdrop();
         bool hell = _theme == LevelTheme.Hell;
 
+        if (_theme == LevelTheme.Beach)
+        {
+            AddBeachLayers(washMat);
+            return;
+        }
+
         AddChild(new SkyLayer(_quality, _theme));
         if (hell)
         {

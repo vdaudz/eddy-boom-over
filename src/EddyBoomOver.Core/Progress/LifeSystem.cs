@@ -69,6 +69,14 @@ public sealed class LifeSystem
         return LifeEvent.GameOver;
     }
 
+    /// <summary>MG-12: one life back, never above the maximum.</summary>
+    public bool TryHeal()
+    {
+        if (IsDead || Lives >= MaxLives) return false;
+        Lives++;
+        return true;
+    }
+
     /// <summary>Extra life from a tacocat (PT-04): may exceed <see cref="MaxLives"/>, capped at <see cref="MaxBonusLives"/>.</summary>
     public bool GainLife()
     {

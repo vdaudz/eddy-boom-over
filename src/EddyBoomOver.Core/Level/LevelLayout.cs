@@ -42,8 +42,6 @@ public enum ClimbableKind { Ladder, Rope }
 
 public readonly record struct ClimbableDef(Aabb Rect, ClimbableKind Kind);
 
-public enum LevelTheme { Swamp, Hell }
-
 public readonly record struct BombCatDef(Vector2 Feet, float PatrolMinX, float PatrolMaxX);
 
 public readonly record struct BuffCatDef(Vector2 Feet, float PatrolMinX, float PatrolMaxX);
@@ -59,6 +57,16 @@ public readonly record struct OctopusDef(Vector2 SurfaceCenter, float PhaseOffse
 
 public readonly record struct CheckpointDef(int Index, Vector2 Feet);
 
+public readonly record struct GrenadierDef(Vector2 Feet);
+
+/// <summary>Visual mood of a level: backdrop, ground, liquid .</summary>
+public enum LevelTheme { Swamp, Hell, Beach }
+
+public enum DecorKind { Palm, ClimbPalm, Parasol, Bucket, SandCastle, Cactus, Skull }
+
+/// <summary>Purely visual prop standing on the ground.</summary>
+public readonly record struct DecorDef(DecorKind Kind, Vector2 Feet);
+
 public enum PickupKind { GoldenKitten, Tacocat, DefuseKit }
 
 public readonly record struct PickupDef(PickupKind Kind, Vector2 Position);
@@ -72,6 +80,8 @@ public sealed class LevelLayout
     public required Aabb Bounds { get; init; }
     public required Vector2 PlayerSpawn { get; init; }
     public required Vector2 Exit { get; init; }
+    /// <summary>The level's single magic item, hidden in a detour (spec 016, MG-01).</summary>
+    public required Vector2 MagicSpot { get; init; }
     public List<PlatformDef> Platforms { get; } = new();
     public List<RopeBridgeDef> RopeBridges { get; } = new();
     public List<ToxicPitDef> ToxicPits { get; } = new();
@@ -81,6 +91,8 @@ public sealed class LevelLayout
     public List<SpringPadDef> SpringPads { get; } = new();
     public List<ChomperDef> Chompers { get; } = new();
     public List<OctopusDef> Octopuses { get; } = new();
+    public List<GrenadierDef> Grenadiers { get; } = new();
+    public List<DecorDef> Decor { get; } = new();
     public List<Vector2> TntCrates { get; } = new();
     public List<CheckpointDef> Checkpoints { get; } = new();
     public List<PickupDef> Pickups { get; } = new();

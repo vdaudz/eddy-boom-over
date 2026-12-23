@@ -7,7 +7,8 @@ public readonly record struct PlayerInput(
     bool JumpPressed = false,
     bool JumpHeld = false,
     bool AttackPressed = false,
-    bool DefusePressed = false)
+    bool DefusePressed = false,
+    bool MagicPressed = false)
 {
     public static PlayerInput None => default;
 }

@@ -3,7 +3,7 @@ using EddyBoomOver.Core.Geometry;
 
 namespace EddyBoomOver.Core.Enemies;
 
-public enum BombCatState { Patrolling, FuseLit, Batted, Exploded, Defused }
+public enum BombCatState { Patrolling, FuseLit, Batted, Exploded, Defused, Hexed }
 
 public enum BombCatEvent { None, FuseLit, Exploded }
 
@@ -138,8 +138,17 @@ public sealed class BombCat
 
     public bool Explode()
     {
-        if (State is BombCatState.Exploded or BombCatState.Defused) return false;
+        if (State is BombCatState.Exploded or BombCatState.Defused or BombCatState.Hexed) return false;
         State = BombCatState.Exploded;
+        FuseRemaining = 0f;
+        return true;
+    }
+
+    /// <summary>MG-10: turned into a harmless prop, for good.</summary>
+    public bool Hex()
+    {
+        if (!IsArmed) return false;
+        State = BombCatState.Hexed;
         FuseRemaining = 0f;
         return true;
     }

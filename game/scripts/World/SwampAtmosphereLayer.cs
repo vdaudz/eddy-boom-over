@@ -29,8 +29,13 @@ public partial class SwampAtmosphereLayer : CanvasLayer
         _quality = AtmosphereQuality.From(fx);
         if (_quality == AtmosphereQuality.Low) return;
 
-        _view = new OverlayView(_quality, _theme);
-        AddChild(_view);
+        // Fireflies, boulder and branch (or embers) do not belong on a sunny beach (spec 018, BL-07).
+        if (_theme != LevelTheme.Beach)
+        {
+            _view = new OverlayView(_quality, _theme);
+            AddChild(_view);
+        }
+
         if (_quality.PaperGrain || _quality.Vignette) AddChild(new PaperOverlay(_quality));
     }
 

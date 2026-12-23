@@ -2,6 +2,7 @@ using EddyBoomOver.Core.Enemies;
 using EddyBoomOver.Core.Level;
 using EddyBoomOver.Game.Fx;
 using EddyBoomOver.Game.Render;
+using EddyBoomOver.Game.World;
 using Godot;
 using NVec = System.Numerics.Vector2;
 
@@ -32,8 +33,8 @@ public partial class OctopusNode : Node2D
 
     private Color BodyColor => _theme == LevelTheme.Hell ? new Color("9e253e") : Palette.Octopus;
     private Color BodyDark => _theme == LevelTheme.Hell ? new Color("5c1022") : Palette.OctopusDark;
-    private Color SplashColor => _theme == LevelTheme.Hell ? Palette.LavaSurface : Palette.Acid;
-    private Color FoamColor => _theme == LevelTheme.Hell ? Palette.LavaCore : Palette.AcidFoam;
+    private Color SplashColor => Liquid.Of(_theme).Surface;
+    private Color FoamColor => Liquid.Of(_theme).Foam;
     private Color SuckerColor => _theme == LevelTheme.Hell ? Palette.EmberGlow : Palette.Sucker;
     private Color SlimeColor => _theme == LevelTheme.Hell ? Palette.LavaSurface : Palette.Slime;
 

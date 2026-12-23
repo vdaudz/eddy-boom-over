@@ -31,6 +31,9 @@ public sealed class PlayerMotor
     /// <summary>When frozen (defusing, dead) the motor ignores input and only brakes/falls.</summary>
     public bool IsFrozen { get; set; }
 
+    /// <summary>Temporary changes from a potion (spec 016, MG-06).</summary>
+    public MotorModifiers Modifiers { get; set; } = MotorModifiers.None;
+
     public Vector2 Step(in PlayerInput input, in MotorContext ctx, float dt)
     {
         LastJump = JumpKind.None;
@@ -39,6 +42,7 @@ public sealed class PlayerMotor
         var t = Tuning;
 
         float moveX = IsFrozen ? 0f : MathUtil.ApplyDeadzone(input.MoveX, t.StickDeadzone);
+        if (Modifiers.InvertX) moveX = -moveX;
         float moveY = IsFrozen ? 0f : MathUtil.ApplyDeadzone(input.MoveY, t.StickDeadzone);
         bool jumpPressed = !IsFrozen && input.JumpPressed;
         bool jumpHeld = !IsFrozen && input.JumpHeld;
@@ -97,7 +101,7 @@ public sealed class PlayerMotor
         }
 
         // --- Horizontal ---
-        float target = moveX * t.MaxRunSpeed;
+        float target = moveX * t.MaxRunSpeed * Modifiers.SpeedScale;
         float accel = ctx.OnFloor
             ? (moveX == 0f ? t.GroundDeceleration : t.GroundAcceleration)
             : t.AirAcceleration;
@@ -141,7 +145,7 @@ public sealed class PlayerMotor
                 _jumpCut = true;
             }
 
-            float g = t.Gravity * (v.Y > 0f ? t.FallGravityMultiplier : 1f);
+            float g = t.Gravity * Modifiers.GravityScale * (v.Y > 0f ? t.FallGravityMultiplier : 1f);
             v.Y = MathF.Min(v.Y + g * dt, t.MaxFallSpeed);
         }
         else if (v.Y > 0f)

@@ -26,6 +26,7 @@ public static class HellLevel
             Bounds = new Aabb(0f, 0f, 9200f, 2300f),
             PlayerSpawn = new Vector2(180f, GroundY),
             Exit = new Vector2(8960f, 1240f),
+            MagicSpot = new Vector2(1330f, 760f),
             BossArena = new BossArenaDef(
                 BossFeet: new Vector2(8240f, GroundY),
                 DefuseButtonFeet: new Vector2(7520f, GroundY),
@@ -40,6 +41,7 @@ public static class HellLevel
         Stone(l, -200f, 0f, 200f, 2300f);          // left wall
         Stone(l, 0f, GroundY, 1100f, 800f);         // A: crater entry
         Stone(l, 580f, 1080f, 380f, 100f);          // A: upper alcove (Tacocat via spring)
+        Stone(l, 1200f, 820f, 240f, 70f);           // A: detour, magic item above the bridge (spec 016)
         Stone(l, 2100f, GroundY, 920f, 800f);       // B: first bastion (CP0 + BuffCat 0)
         Stone(l, 3800f, 1340f, 900f, 960f);         // C: obsidian terrace (CP1 + BuffCat 1 + BombCat 0)
         Stone(l, 4220f, 880f, 260f, 90f);           // C: rope alcove (Tacocat + Kit)
@@ -51,6 +53,7 @@ public static class HellLevel
         Stone(l, 9200f, 0f, 200f, 2300f);           // right wall
 
         // --- Charred wooden scaffolds (one-way) ---
+        Wood(l, 1010f, 960f, 100f);                 // A: step to the detour
         Wood(l, 3120f, 1410f, 240f);                // C: scaffold 1
         Wood(l, 3460f, 1290f, 240f);                // C: scaffold 2
         Wood(l, 4480f, 880f, 70f);                  // C: rope cap
@@ -108,6 +111,7 @@ public static class HellLevel
 
         Kittens(l, TrailBuilder.Line(new(280f, 1430f), new(460f, 1430f), 3));
         Kittens(l, TrailBuilder.Arc(new(520f, 1340f), new(820f, 1010f), 260f, 4));
+        Kittens(l, TrailBuilder.Arc(new(1060f, 890f), new(1220f, 770f), 50f, 3));
         var b1Xs = TrailBuilder.Line(new(1180f, 0f), new(2020f, 0f), 8).Select(p => p.X);
         Kittens(l, b1Xs.Select(x => new Vector2(x, bridge1.SurfaceY(x) - 68f)));
         Kittens(l, TrailBuilder.Line(new(2360f, 1430f), new(2820f, 1430f), 5));

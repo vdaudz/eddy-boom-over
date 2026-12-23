@@ -2,6 +2,7 @@ using EddyBoomOver.Core.Combat;
 using EddyBoomOver.Core.Geometry;
 using Aabb = EddyBoomOver.Core.Geometry.Aabb;
 using EddyBoomOver.Core.Input;
+using EddyBoomOver.Core.Magic;
 using EddyBoomOver.Core.Player;
 using EddyBoomOver.Core.Progress;
 using EddyBoomOver.Game.Render;
@@ -22,6 +23,7 @@ public partial class PlayerNode : CharacterBody2D
     private float _defuseTimer;
 
     public PlayerMotor Motor { get; } = new();
+    public MagicState Magic { get; } = new();
     public SwingAction Swing { get; } = new();
     public PlayerVisual Visual { get; private set; } = null!;
 
@@ -35,11 +37,12 @@ public partial class PlayerNode : CharacterBody2D
     public bool IsLocked { get; set; }
     public bool OnOneWay { get; private set; }
     public bool DefuseRequested { get; private set; }
+    public bool MagicRequested { get; private set; }
     public bool IsDefusing => _defuseTimer > 0f;
     public int Facing => Motor.Facing;
     public NVec Feet => GlobalPosition.ToNumerics();
     public NVec Center => Feet + new NVec(0f, -46f);
-    public Aabb Hurtbox => Aabb.FromFeet(Feet, HurtboxSize);
+    public Aabb Hurtbox => Aabb.FromFeet(Feet, HurtboxSize * Magic.HurtboxScale);
 
     public override void _Ready()
     {
@@ -69,13 +72,15 @@ public partial class PlayerNode : CharacterBody2D
             Godot.Input.IsActionJustPressed(ActionNames.Jump),
             Godot.Input.IsActionPressed(ActionNames.Jump),
             Godot.Input.IsActionJustPressed(ActionNames.Attack),
-            Godot.Input.IsActionJustPressed(ActionNames.Defuse));
+            Godot.Input.IsActionJustPressed(ActionNames.Defuse),
+            Godot.Input.IsActionJustPressed(ActionNames.Magic));
     }
 
     /// <summary>Called by GameWorld once per physics frame.</summary>
     public void Tick(float dt, bool canClimb)
     {
         DefuseRequested = false;
+        MagicRequested = false;
         if (IsDead)
         {
             Visual.Tick(dt);
@@ -87,9 +92,11 @@ public partial class PlayerNode : CharacterBody2D
         if (_defuseTimer > 0f) _defuseTimer -= dt;
         Motor.IsFrozen = IsDefusing || IsLocked;
 
-        if (input.AttackPressed && !Motor.IsFrozen && !Motor.IsClimbing && Swing.TryStart()) Visual.OnSwing();
+        if (input.AttackPressed && Magic.CanSwing && !Motor.IsFrozen && !Motor.IsClimbing && Swing.TryStart()) Visual.OnSwing();
         Swing.Update(dt);
         DefuseRequested = input.DefusePressed && !Motor.IsFrozen && !Motor.IsClimbing;
+
+        MagicRequested = input.MagicPressed && !Motor.IsFrozen;
 
         var v = Motor.Step(input, new MotorContext(IsOnFloor(), OnOneWay, canClimb), dt);
         if (Motor.LastJump != JumpKind.None) Visual.OnJump(Motor.LastJump);
@@ -133,6 +140,7 @@ public partial class PlayerNode : CharacterBody2D
         Velocity = Vector2.Zero;
         Swing.Cancel();
         Motor.IsFrozen = true;
+        Magic.OnDeath();
         Visual.OnDeath(cause);
     }
 

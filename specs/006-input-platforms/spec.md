@@ -15,6 +15,7 @@ Godot utilise la base SDL GameController : Xbox, PlayStation, 8BitDo et la plupa
 | Sauter      | Espace, Z          | Sud (A / Croix)               |
 | Batte       | J, X               | Ouest (X / Carré)             |
 | Désamorcer  | K, C               | Est (B / Rond)                |
+| Magie (spec 016) | L, V          | Nord (Y / Triangle)           |
 | Pause       | Échap, Entrée      | Start                         |
 | Recommencer (en pause) | R       | Select / Back                 |
 | Quitter     | (en pause) Q       | maintenir Select + Start 1 s  |

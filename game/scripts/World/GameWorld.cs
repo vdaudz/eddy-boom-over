@@ -6,6 +6,7 @@ using EddyBoomOver.Core.Geometry;
 using Aabb = EddyBoomOver.Core.Geometry.Aabb;
 using EddyBoomOver.Core.Input;
 using EddyBoomOver.Core.Level;
+using EddyBoomOver.Core.Magic;
 using EddyBoomOver.Core.Progress;
 using EddyBoomOver.Core.Timing;
 using EddyBoomOver.Game.Actors;
@@ -92,7 +93,7 @@ public partial class GameWorld : Node2D
 		Layout = LevelCatalog.CreateLayout(_levelId);
 
 		AddChild(new BackgroundNode(Layout.Theme) { Name = "Background" });
-		_n = LevelBuilder.Build(this, Layout);
+		_n = LevelBuilder.Build(this, Layout, MagicTable.PickItem(_rng.Randf()));
 
 		Player = new PlayerNode { Position = Layout.PlayerSpawn.ToGodot() };
 		AddChild(Player);
@@ -178,6 +179,10 @@ public partial class GameWorld : Node2D
 			if (bRes.CountdownExpired && alive) Kill(DeathCause.Explosion);
 		}
 
+		TickGrenadiers(dt, feet, alive);
+		UpdateMagic(dt, alive);
+		alive &= !Lives.IsDead;
+
 		Player.Tick(dt, CanClimb(Player.Center));
 
 		if (alive)
@@ -185,6 +190,7 @@ public partial class GameWorld : Node2D
 			HandleSpringPads();
 			HandleSwing();
 			HandleDefuse();
+			HandleMagic();
 			HandleBossButton();
 			HandleHazards();
 			HandlePickups();
@@ -193,6 +199,7 @@ public partial class GameWorld : Node2D
 		}
 
 		HandleFlyingCats();
+		HandleGrenades();
 		ResolveBlasts();
 
 		if (IsComplete) CompleteFor += dt;
@@ -266,6 +273,7 @@ public partial class GameWorld : Node2D
 		var swing = Player.Swing;
 		if (!swing.IsHitboxActive) return;
 		var box = SwingAction.Hitbox(Player.Feet, Player.Facing);
+		SwingAtGrenades(swing, box);
 
 		foreach (var cat in _n.Cats)
 		{
@@ -391,7 +399,12 @@ public partial class GameWorld : Node2D
 		foreach (var o in _n.Octopuses)
 			if (o.Model.IsLethal && hurt.Overlaps(o.Model.GrabZone)) Kill(DeathCause.Octopus);
 
-		var pitDeath = Layout.Theme == LevelTheme.Hell ? DeathCause.Lava : DeathCause.Toxic;
+		var pitDeath = Layout.Theme switch
+		{
+			LevelTheme.Hell => DeathCause.Lava,
+			LevelTheme.Beach => DeathCause.Drowned,
+			_ => DeathCause.Toxic,
+		};
 		foreach (var pit in Layout.ToxicPits)
 			if (pit.Rect.ContainsX(feet.X) && feet.Y > pit.SurfaceY + 12f) Kill(pitDeath);
 
@@ -485,7 +498,7 @@ public partial class GameWorld : Node2D
 		bool any = true;
 		while (any)
 		{
-			any = false;
+			any = ResolveGrenadeBlasts();
 			foreach (var cat in _n.Cats)
 			{
 				if (cat.Model.State != BombCatState.Exploded || cat.Blasted) continue;
@@ -509,9 +522,8 @@ public partial class GameWorld : Node2D
 		var at = blast.Center.ToGodot();
 		_fx.AddChild(ExplosionFx.Create(at, blast.Radius, word, catFace: debris == Palette.CatPurple));
 		_fx.Explosion(at, blast.Radius, debris);
-		bool hell = Layout.Theme == LevelTheme.Hell;
-		var splash = hell ? Palette.LavaSurface : Palette.Acid;
-		var foam = hell ? Palette.LavaCore : Palette.AcidFoam;
+		var (splash, foam) = Liquid.Of(Layout.Theme);
+		// Splash when the blast goes off just above a pit.
 		foreach (var pit in Layout.ToxicPits)
 		{
 			if (!pit.Rect.ContainsX(at.X) || pit.SurfaceY < at.Y - 40f || pit.SurfaceY - at.Y > blast.Radius * 2f) continue;
@@ -522,6 +534,7 @@ public partial class GameWorld : Node2D
 		Shake(0.8f, 0.06f);
 		if (!Lives.IsDead && !IsComplete && blast.Hits(Player.Hurtbox)) Kill(DeathCause.Explosion);
 		foreach (var cat in _n.Cats) if (cat.Model.IsArmed && blast.Hits(cat.Model.Bounds)) cat.Model.Explode();
+		foreach (var g in _n.Grenadiers) if (blast.Hits(g.Model.Bounds)) DestroyGrenadier(g);
 		foreach (var tnt in _n.Tnts) if (blast.Hits(tnt.Model.Bounds)) tnt.Model.CatchBlast();
 		foreach (var bc in _n.BuffCats)
 			if (blast.Hits(bc.Model.Bounds) && bc.Model.DefeatByBlast())
@@ -540,16 +553,14 @@ public partial class GameWorld : Node2D
 
 	public bool Kill(DeathCause cause)
 	{
-		if (IsComplete || !Lives.Kill(cause)) return false;
+		if (IsComplete || Magic.Protects(cause) || !Lives.Kill(cause)) return false;
 		Player.Die(cause);
 		CurrentGag = DeathGags.Pick(cause, _rng.RandiRange(0, 1000) + _gagSeed++);
 		var at = Player.GlobalPosition;
 		switch (cause)
 		{
-			case DeathCause.Toxic:
-				_fx.Drops(at, Palette.Acid, 16, 1f);
-				_fx.Drops(at, Palette.AcidFoam, 6, 0.7f);
-				_fx.Ring(at, 20f, 110f, Palette.AcidFoam, 8f, 0.35f);
+			case DeathCause.Toxic or DeathCause.Drowned:
+				Splash(at, 16);
 				break;
 			case DeathCause.Lava:
 				_fx.Drops(at, Palette.LavaSurface, 18, 1.1f);
@@ -569,7 +580,7 @@ public partial class GameWorld : Node2D
 				_fx.Dust(at, 8);
 				break;
 			case DeathCause.Octopus:
-				_fx.Drops(at + new Vector2(0f, 20f), Layout.Theme == LevelTheme.Hell ? Palette.LavaSurface : Palette.Acid, 12, 0.9f);
+				Splash(at + new Vector2(0f, 20f), 12);
 				_fx.Impact(at + new Vector2(0f, -50f), new Vector2(0f, -1f), Palette.Octopus, 1f);
 				break;
 		}
@@ -581,6 +592,7 @@ public partial class GameWorld : Node2D
 	private void RespawnPlayer()
 	{
 		foreach (var cat in _n.Cats) cat.ResetToSpawn();
+		ResetGrenadiers();
 		foreach (var bc in _n.BuffCats) bc.ResetToSpawn();
 		if (_n.Boss is { } boss && boss.Model.State != BossState.Defeated)
 		{

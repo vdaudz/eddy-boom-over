@@ -64,8 +64,8 @@ public class WorldMapTests
         Assert.Equal(3, p.TotalTacocatsCollected);
         Assert.Equal(3, p.TotalDefused);
         Assert.Equal(8, p.TotalKittensCollected);
-        Assert.Equal(p.TotalTacocatsAll, SwampSlice.Create().PickupsOf(PickupKind.Tacocat).Count() + HellLevel.Create().PickupsOf(PickupKind.Tacocat).Count());
-        Assert.Equal(p.TotalBombCatsAll, SwampSlice.Create().BombCats.Count + HellLevel.Create().BombCats.Count);
+        Assert.Equal(p.TotalTacocatsAll, SwampSlice.Create().PickupsOf(PickupKind.Tacocat).Count() + HellLevel.Create().PickupsOf(PickupKind.Tacocat).Count() + BeachOasis.Create().PickupsOf(PickupKind.Tacocat).Count());
+        Assert.Equal(p.TotalBombCatsAll, SwampSlice.Create().BombCats.Count + HellLevel.Create().BombCats.Count + BeachOasis.Create().BombCats.Count);
     }
 
     [Fact]
@@ -100,7 +100,7 @@ public class WorldMapTests
     [Fact]
     public void WM05_Navigator_moves_and_guards_locked_or_coming_soon_nodes()
     {
-        Assert.Equal(["1-1", "2-1", "3-1"], LevelCatalog.MapNodes.Select(n => n.Id).ToArray());
+        Assert.Equal(["1-1", "P-1", "2-1", "3-1"], LevelCatalog.MapNodes.Select(n => n.Id).ToArray());
 
         var progress = new WorldProgress();
         var nav = new WorldMapNavigator();
@@ -113,7 +113,10 @@ public class WorldMapTests
         nav.Move(-1);
         Assert.Equal(0, nav.SelectedIndex);
 
-        // Moving right goes directly to locked 2-1.
+        // Moving right goes to the locked beach, then to locked 2-1.
+        nav.Move(1);
+        Assert.Equal("P-1", nav.SelectedNode.Id);
+        Assert.Equal(MapSelectResult.Locked, nav.TryActivate(progress, out id));
         nav.Move(1);
         Assert.Equal("2-1", nav.SelectedNode.Id);
         Assert.Equal(MapSelectResult.Locked, nav.TryActivate(progress, out id));

@@ -1,3 +1,5 @@
+using EddyBoomOver.Core.Level;
+using EddyBoomOver.Core.Magic;
 using EddyBoomOver.Core.Progress;
 using EddyBoomOver.Game.Render;
 using EddyBoomOver.Game.World;
@@ -31,7 +33,8 @@ public partial class Hud : CanvasLayer
     /// <summary>Everything the static panel shows: when it is unchanged the panel is not redrawn (spec 011, PF-09).</summary>
     private readonly record struct StaticKey(
         int Lives, int MaxLives, int Defused, int Cats, int Kittens, int KittensTotal,
-        int Tacos, int TacosTotal, int Kits, int Score, int BestPx, Vector2 Size);
+        int Tacos, int TacosTotal, int Kits, int Score, int BestPx, Vector2 Size,
+        MagicItemKind? Item, int Charges);
 
     /// <summary>
     /// Two layers: the static panel (lives, counters, score, progress track) is rebuilt only when a value changes;
@@ -77,7 +80,8 @@ public partial class Hud : CanvasLayer
         {
             var t = _w.Tally;
             return new StaticKey(_w.Lives.Lives, _w.Lives.MaxLives, t.Defused, t.BombCatsTotal, t.GoldenKittens, t.GoldenKittensTotal,
-                t.Tacocats, t.TacocatsTotal, t.DefuseKits, t.Score, (int)MathF.Round(_w.Progress.Best * ProgressWidth), GetViewportRect().Size);
+                t.Tacocats, t.TacocatsTotal, t.DefuseKits, t.Score, (int)MathF.Round(_w.Progress.Best * ProgressWidth), GetViewportRect().Size,
+                _w.Magic.Held, _w.Magic.Charges);
         }
 
         private Vector2 ProgressAt(Vector2 size) => new(size.X - 540f, 52f);
@@ -106,6 +110,13 @@ public partial class Hud : CanvasLayer
             Toon.Text(this, new Vector2(262f, y + 18f), HudFormatter.Counter(t.Tacocats, t.TacocatsTotal), 30, Palette.White, 6, HorizontalAlignment.Left);
             PliersIcon(new Vector2(372f, y + 4f));
             Toon.Text(this, new Vector2(396f, y + 18f), HudFormatter.Kits(t.DefuseKits), 30, t.DefuseKits > 0 ? Palette.White : Palette.Smoke, 6, HorizontalAlignment.Left);
+
+            // Magic item (spec 016): icon, charges and its button.
+            if (_w.Magic.Held is { } item)
+            {
+                MagicArt.Draw(this, item, new Vector2(56f, 246f), 0.72f);
+                Toon.Text(this, new Vector2(88f, 258f), $"x{_w.Magic.Charges}   Y / L", 30, MagicArt.Magenta.Lightened(0.35f), 6, HorizontalAlignment.Left);
+            }
 
             // Top-center: score only (level name appears in the intro banner).
             Toon.Text(this, new Vector2(size.X / 2f, 54f), HudFormatter.Score(t.Score), 30, Palette.Spark, 6, HorizontalAlignment.Center, 360f);
@@ -229,6 +240,14 @@ public partial class Hud : CanvasLayer
             var center = size / 2f;
             float age = _w.ElapsedTime;
 
+            if (_w.Magic.Active is { } effect && !_w.IsComplete)
+            {
+                var bar = new Rect2(center.X - 150f, 112f, 300f, 16f);
+                Toon.Text(this, new Vector2(center.X, 100f), MagicTable.Label(effect), 34, MagicArt.Magenta.Lightened(0.3f), 7);
+                Toon.Rect(this, bar, Palette.Ink, 3f);
+                DrawRect(new Rect2(bar.Position, new Vector2(bar.Size.X * _w.Magic.RemainingRatio, bar.Size.Y)), MagicArt.Magenta);
+            }
+
             if (age < 3.2f && !_w.IsComplete)
             {
                 float a = Mathf.Clamp(3.2f - age, 0f, 1f);
@@ -242,7 +261,7 @@ public partial class Hud : CanvasLayer
             if (age < 9f && !_w.IsComplete)
             {
                 float a = Mathf.Clamp(9f - age, 0f, 1f);
-                float barW = MathF.Min(size.X - 120f, 1340f);
+                float barW = MathF.Min(size.X - 120f, 1560f);
                 var barRect = new Rect2(center.X - barW / 2f, size.Y - 68f, barW, 44f);
                 var barStyle = _barStyle ??= new StyleBoxFlat
                 {
@@ -259,7 +278,7 @@ public partial class Hud : CanvasLayer
                 barStyle.BorderColor = new Color(0.95f, 0.90f, 0.78f, 0.22f * a);
                 DrawStyleBox(barStyle, barRect);
                 Toon.Text(this, new Vector2(center.X, size.Y - 38f),
-                    "Courir : stick/croix · Sauter (x2) : A / Espace · Batte : X / J · Désamorcer : B / K · Pause : Start / Échap",
+                    "Courir : stick/croix · Sauter (x2) : A / Espace · Batte : X / J · Désamorcer : B / K · Magie : Y / L · Pause : Start / Échap",
                     24, Palette.White with { A = a }, 4, HorizontalAlignment.Center, barW - 24f);
             }
 
@@ -347,7 +366,7 @@ public partial class Hud : CanvasLayer
             [
                 $"Chatons dorés : {HudFormatter.Counter(t.GoldenKittens, t.GoldenKittensTotal)}",
                 $"Tacocats : {HudFormatter.Counter(t.Tacocats, t.TacocatsTotal)}",
-                HudFormatter.Defuse(t.Defused, t.BombCatsTotal),
+                HudFormatter.Defuse(t.Defused, t.BombCatsTotal) + (_w.Nodes.Grenadiers.Count > 0 ? $"   ·   Retours à l'envoyeur : {t.GrenadesReturned}" : ""),
                 $"Morts : {_w.Lives.DeathCount}   ·   Temps : {_w.CompletionTime:0.0} s",
                 $"Score : {HudFormatter.Score(t.Score)}",
             ];

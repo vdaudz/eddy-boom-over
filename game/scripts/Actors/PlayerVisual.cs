@@ -1,4 +1,5 @@
 using EddyBoomOver.Core.Fx;
+using EddyBoomOver.Core.Magic;
 using EddyBoomOver.Core.Player;
 using EddyBoomOver.Core.Progress;
 using EddyBoomOver.Core.Timing;
@@ -30,6 +31,9 @@ public partial class PlayerVisual : Node2D
     private float _defuseT = -1f;
     private DeathCause? _death;
     private float _deathT;
+    private float _formScale = 1f;  // Mini potion (spec 016)
+    private float _magicT;          // item shown in hand after a use, 1 -> 0
+    private MagicItemKind _magicKind;
     private Func<Color, Color> _tint = c => c;
     private TickBlend _velocity;  // body velocity at the last two physics ticks (PF-10)
     private Vector2 _v;           // velocity blended for the frame being drawn
@@ -79,6 +83,14 @@ public partial class PlayerVisual : Node2D
         float strength = Mathf.Clamp(fallSpeed / 1100f, 0.25f, 1f);
         _squash.Kick(-7.5f * strength);
         Fx?.LandPuff(_p.GlobalPosition, strength);
+    }
+
+    /// <summary>The flask or wand appears in the hero's hand for a moment.</summary>
+    public void OnMagic(MagicItemKind kind)
+    {
+        _magicKind = kind;
+        _magicT = 1f;
+        _squash.Kick(3f);
     }
 
     public void OnDefuse()
@@ -137,6 +149,8 @@ public partial class PlayerVisual : Node2D
         else _runPhase += speed * dt * 0.032f;
         _flip = MathF.Max(0f, _flip - dt * 3.2f);
         _squash.Update(dt);
+        _magicT = MathF.Max(0f, _magicT - dt * 1.8f);
+        _formScale = Mathf.Lerp(_formScale, _p.Magic.Active == MagicEffect.Mini ? 0.52f : 1f, 1f - MathF.Exp(-dt * 14f));
 
         bool onFloor = _p.IsOnFloor();
         bool alive = _death is null;
@@ -205,14 +219,65 @@ public partial class PlayerVisual : Node2D
         float spin = _flip > 0f ? Mathf.Tau * (1f - _flip) : 0f;
         var pivot = new Vector2(0f, -55f);
         var xf = Transform2D.Identity.Translated(-pivot).Rotated(spin).Translated(pivot + new Vector2(0f, bob))
-            .Rotated(_flip > 0f ? 0f : lean).Scaled(new Vector2(sx * f * pop, sy * pop));
+            .Rotated(_flip > 0f ? 0f : lean).Scaled(new Vector2(sx * f * pop, sy * pop) * _formScale);
         DrawSetTransformMatrix(xf);
-        DrawBody(onFloor);
+        if (_p.Magic.IsMonster) DrawMonster(onFloor, running);
+        else DrawBody(onFloor);
+        if (_magicT > 0f) MagicArt.Draw(this, _magicKind, new Vector2(34f, -92f - 14f * MathF.Sin(_magicT * MathF.PI)), 0.85f * MathF.Min(1f, _magicT * 5f));
         DrawSetTransformMatrix(Transform2D.Identity);
+        DrawPotionAura();
 
         if (_respawnPop > 0f)
         {
             DrawArc(new Vector2(0f, -50f), 40f + 80f * (1f - _respawnPop), 0f, Mathf.Tau, 32, Palette.White with { A = _respawnPop }, 6f, true);
+        }
+    }
+
+    /// <summary>MG-08: purple monster still wearing the golden helmet.</summary>
+    private void DrawMonster(bool onFloor, bool running)
+    {
+        float s = running ? MathF.Sin(_runPhase) : 0f;
+        float up = onFloor ? 0f : -36f;
+        MonsterArt.Draw(this, Palette.Tunic.Lightened(0.12f), _time, running ? _runPhase : 0f, 0.55f + 0.45f * MathF.Sin(_time * 9f),
+            new Vector2(1f, 0f), new Vector2(-48f + 8f * s, -44f + up), new Vector2(52f - 8f * s, -50f + up));
+        DrawHorn(new Vector2(-24f, -98f), -1f);
+        DrawHorn(new Vector2(24f, -98f), 1f);
+        Toon.Poly(this, [new(-26f, -94f), new(-20f, -112f), new(0f, -120f), new(20f, -112f), new(26f, -94f)], Palette.Helmet, 2.8f);
+        DrawLine(new Vector2(-25f, -96f), new Vector2(25f, -96f), Palette.HelmetDark, 6f, true);
+    }
+
+    private void DrawPotionAura()
+    {
+        switch (_p.Magic.Active)
+        {
+            case MagicEffect.Dizzy:
+                Span<Vector2> star = stackalloc Vector2[10];
+                for (int i = 0; i < 4; i++)
+                {
+                    float a = _time * 6f + i * Mathf.Tau / 4f;
+                    Toon.Poly(this, Toon.Star(star, new Vector2(Mathf.Cos(a) * 38f, -134f + Mathf.Sin(a) * 9f), 9f, 4f), MagicArt.Magenta, 2f);
+                }
+
+                break;
+            case MagicEffect.Feather:
+                for (int side = -1; side <= 1; side += 2)
+                {
+                    float flap = 14f * MathF.Sin(_time * (_p.IsOnFloor() ? 4f : 16f));
+                    var o = new Vector2(side * 16f, -66f);
+                    for (int i = 0; i < 3; i++)
+                        Toon.Stroke(this, o, o + new Vector2(side * (34f - i * 6f), -20f + i * 13f - flap), 9f, Palette.White, 2f);
+                }
+
+                break;
+            case MagicEffect.Turbo when MathF.Abs(_v.X) > 100f:
+                for (int i = 0; i < 4; i++)
+                {
+                    float len = 40f + 40f * Toon.Hash(i, (int)(_time * 20f));
+                    float x = -MathF.Sign(_v.X) * 34f, y = -18f - i * 22f;
+                    DrawLine(new Vector2(x, y), new Vector2(x - MathF.Sign(_v.X) * len, y), Palette.Spark, 4f, true);
+                }
+
+                break;
         }
     }
 
@@ -608,7 +673,7 @@ public partial class PlayerVisual : Node2D
         int f = _p.Facing;
         switch (cause)
         {
-            case DeathCause.Explosion:
+            case DeathCause.Explosion or DeathCause.Magic:
             {
                 var charred = new Color("2a2622");
                 _tint = c => charred.Lerp(c, 0.08f);
@@ -650,9 +715,10 @@ public partial class PlayerVisual : Node2D
                 DrawSetTransform(Vector2.Zero, 0f, Vector2.One);
                 break;
             }
-            case DeathCause.Toxic:
+            case DeathCause.Toxic or DeathCause.Drowned:
             {
-                _tint = c => c.Lerp(Palette.Acid, 0.55f);
+                var water = cause == DeathCause.Toxic ? Palette.Acid : World.SeaNode.Surface;
+                _tint = c => c.Lerp(water, 0.5f);
                 float sink = MathF.Min(t, 0.8f) * 150f;
                 DrawSetTransform(new Vector2(0f, sink), 0.15f * MathF.Sin(t * 12f), new Vector2(f, 1f));
                 DrawBody(false);
@@ -662,11 +728,11 @@ public partial class PlayerVisual : Node2D
                 for (int i = 0; i < 6; i++)
                 {
                     float k = (t * 2f + i * 0.17f) % 1f;
-                    Toon.Circle(this, new Vector2(-36f + i * 14f, -k * 120f), 5f + 5f * k, Palette.AcidFoam with { A = 1f - k }, 2.5f);
+                    Toon.Circle(this, new Vector2(-36f + i * 14f, -k * 120f), 5f + 5f * k, water.Lightened(0.6f) with { A = 1f - k }, 2.5f);
                 }
                 break;
             }
-            case DeathCause.Chomped:
+            case DeathCause.Chomped or DeathCause.Crushed:
             {
                 DrawSetTransform(Vector2.Zero, 0f, new Vector2(1.5f * f, 0.32f));
                 DrawBody(true);

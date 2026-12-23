@@ -13,6 +13,9 @@ public static class DeathGags
         [DeathCause.Lava] = ["Fondue de barbare !", "Trop chaud le jacuzzi.", "Brochette d'Eddy !", "À point… voire trop."],
         [DeathCause.BuffCat] = ["Plié en deux par des abdos.", "Protéiné et expédié !", "Tablette de chocolat fatale.", "KO technique : pecs en acier."],
         [DeathCause.Laser] = ["Épilé au laser !", "Grillé à la pointeur-cat.", "Découpé en tranches fines.", "Miaou-zap !"],
+        [DeathCause.Drowned] = ["Noyé !", "Il avait oublié sa bouée.", "Baignade non surveillée.", "Glou."],
+        [DeathCause.Magic] = ["Abracada… boum.", "Lire la notice avant usage.", "Dosage approximatif.", "Magie : 1, barbare : 0."],
+        [DeathCause.Crushed] = ["Fausse note !", "Aplati en do mineur.", "La musique, ça pèse."],
     };
 
     public static string Title => "GAME OVER";

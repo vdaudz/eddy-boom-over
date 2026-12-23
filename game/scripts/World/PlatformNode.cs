@@ -14,6 +14,10 @@ namespace EddyBoomOver.Game.World;
 public partial class PlatformNode : StaticBody2D, IBakedArt
 {
     private PlatformDef _def;
+    public static readonly Color SandLight = new("f3d899");
+    public static readonly Color SandMid = new("dfb96f");
+    public static readonly Color SandDeep = new("a9743f");
+
     private float _legDepth;
     private LevelTheme _theme = LevelTheme.Swamp;
     private PainterlyStyle _style = PainterlyStyle.High;
@@ -52,7 +56,70 @@ public partial class PlatformNode : StaticBody2D, IBakedArt
         var w = _def.Rect.Width;
         var h = _def.Rect.Height;
         if (_def.IsOneWay) DrawWood(w, h);
+        else if (_theme == LevelTheme.Beach) DrawSand(w, h);
         else DrawStone(w, h);
+    }
+
+    /// <summary>Spec 018: strata of sand for the ground, sandstone blocks for low walls (dune, pyramid), sand cap on top.</summary>
+    private void DrawSand(float w, float h)
+    {
+        int seed = (int)_def.Rect.X * 7 + (int)_def.Rect.Y * 13;
+        if (h <= 200f)
+        {
+            DrawRect(new Rect2(0f, 0f, w, h), SandDeep.Darkened(0.35f));
+            var plan = StoneWallLayout.Build(w, h, seed);
+            for (int i = 0; i < plan.Blocks.Length; i++)
+            {
+                var b = plan.Blocks[i];
+                Toon.BeveledStone(this, new Rect2(b.X, b.Y, b.Width, b.Height), SandMid.Lerp(SandDeep, 0.15f + 0.35f * b.Tone), _style.MasonryOutline, seed + i * 31);
+            }
+        }
+        else
+        {
+            Toon.GradientRect(this, new Rect2(0f, 0f, w, h), SandMid, SandDeep.Darkened(0.25f));
+            for (int band = 0; band < h / 95f; band++)
+            {
+                float y0 = 62f + band * 95f + 20f * Toon.Hash(seed, band);
+                var line = new Vector2[(int)(w / 40f) + 2];
+                for (int i = 0; i < line.Length; i++)
+                    line[i] = new Vector2(MathF.Min(w, i * 40f), MathF.Min(h - 3f, y0 + 11f * MathF.Sin(i * 0.33f + band * 1.9f) + 5f * MathF.Sin(i * 0.81f + band)));
+                this.SpanPolyline(line, SandDeep.Darkened(0.2f) with { A = 0.42f }, 3.2f, true);
+            }
+
+            // Buried shells, bones and pebbles.
+            for (int i = 0; i < w * h / 42000f; i++)
+            {
+                var p = new Vector2(24f + Toon.Hash(seed + i, 3) * (w - 48f), 70f + Toon.Hash(seed + i, 4) * MathF.Max(1f, h - 100f));
+                float r = 6f + 8f * Toon.Hash(seed + i, 5);
+                if (i % 5 == 0)
+                {
+                    Toon.Stroke(this, p, p + new Vector2(26f, -8f), 6f, Palette.Horn, 2f);
+                    Toon.Circle(this, p, 6f, Palette.Horn, 1.8f);
+                    Toon.Circle(this, p + new Vector2(28f, -9f), 6f, Palette.Horn, 1.8f);
+                }
+                else Toon.Ellipse(this, p, new Vector2(r, r * 0.7f), i % 2 == 0 ? SandDeep : SandDeep.Lightened(0.25f), 1.8f);
+            }
+        }
+
+        Toon.Closed(this, [Vector2.Zero, new(w, 0f), new(w, h), new(0f, h)], Palette.Ink with { A = 0.9f }, 3.2f);
+
+        // Bright cap: walkway behind the feet, wavy overhang in front.
+        float back = h >= 80f ? _style.WalkwayBackDepth : 4f;
+        Toon.GradientRect(this, new Rect2(-3f, -back, w + 6f, back + 1f), SandLight.Lightened(0.25f), SandLight);
+        int n = Math.Max(4, (int)(w / 24f));
+        var cap = new Vector2[n + 3];
+        for (int i = 0; i <= n; i++)
+            cap[i] = new Vector2(-3f + (w + 6f) * i / n, 17f + 6f * MathF.Sin(i * 0.9f + seed) + 5f * Toon.Hash(seed, i));
+        cap[n + 1] = new Vector2(w + 3f, -1f);
+        cap[n + 2] = new Vector2(-3f, -1f);
+        this.SpanColoredPolygon(cap, SandLight);
+        this.SpanPolyline(cap.AsSpan(0, n + 1), Palette.Ink with { A = 0.75f }, 2.4f, true);
+        DrawLine(new Vector2(-3f, -back), new Vector2(w + 3f, -back), Palette.Ink with { A = 0.6f }, 2f, true);
+        for (int i = 0; i < w / 70f; i++)
+        {
+            float x = 14f + Toon.Hash(seed + i, 8) * (w - 40f);
+            DrawLine(new Vector2(x, -back * 0.5f + 7f * Toon.Hash(seed + i, 9)), new Vector2(x + 16f, -back * 0.5f + 7f * Toon.Hash(seed + i, 9)), SandMid, 2f, true);
+        }
     }
 
     private void DrawStone(float w, float h)

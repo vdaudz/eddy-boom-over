@@ -36,5 +36,8 @@ Chaque feature du jeu naît d'une **spec** avant d'avoir du code. Le cycle :
 | 013 | [Ennemi Chat-Baraqué (abdos)](013-buff-cat/spec.md) | BC | 🚧 en cours |
 | 014 | [Niveau 2 « Enfer » & Boss Chat-Bombe Suprême](014-hell-level-boss/spec.md) | HL | 🚧 en cours |
 | 015 | [Retours de playtest du niveau 2](015-playtest-hell/spec.md) | PT | 🚧 en cours |
+| 016 | [Potions & baguettes magiques](016-magic-items/spec.md) | MG | ✅ démo |
+| 017 | [Grenadiers & grenades renvoyables](017-grenadiers/spec.md) | GR | ✅ démo |
+| 018 | [Niveau « L'Oasis Explosive »](018-beach-level/spec.md) | BL | ✅ démo |
 
-Prochaines specs suggérées : 016 audio/SFX, 017 boss Gueule-Plante (1-B).
+Prochaines specs suggérées : 019 audio/SFX, 020 boss Gueule-Plante (1-B).

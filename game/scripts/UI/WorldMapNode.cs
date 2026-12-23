@@ -3,13 +3,14 @@ using EddyBoomOver.Core.Level;
 using EddyBoomOver.Core.Progress;
 using EddyBoomOver.Game.Input;
 using EddyBoomOver.Game.Render;
+using EddyBoomOver.Game.World;
 using Godot;
 
 namespace EddyBoomOver.Game.UI;
 
 /// <summary>
 /// Simplified illustrated progression map (spec 012):
-/// 2 playable worlds (1-1 Swamp, 2-1 Hell + Boss) and 1 optional coming-soon milestone (3-1).
+/// 3 playable levels (1-1 Swamp, P-1 Beach stop, 2-1 Hell + Boss) and 1 optional coming-soon milestone (3-1).
 /// </summary>
 public partial class WorldMapNode : Control
 {
@@ -180,6 +181,8 @@ public partial class WorldMapNode : Control
         DrawCircle(bc + new Vector2(8f, -3f), 2.1f, Palette.Ink);
         Toon.Text(this, new Vector2(hC.X, h * 0.785f), "2. L'ENFER DU VOLCAN", 22, Palette.LavaCore, 5, HorizontalAlignment.Center, 380f);
 
+        DrawBeachIslet(size);
+
         // 3. Optional 3rd world — À venir (right misty island).
         var nC = new Vector2(w * 0.82f, h * 0.58f);
         this.SpanColoredPolygon(Toon.EllipsePoints(stackalloc Vector2[22], nC + new Vector2(0f, 18f), new Vector2(w * 0.125f, h * 0.125f)), new Color("363547"));
@@ -188,6 +191,30 @@ public partial class WorldMapNode : Control
         DrawMapCloud(nC + new Vector2(w * 0.05f, -38f), 0.65f, new Color("cfc8dc") with { A = 0.24f });
         Toon.Text(this, nC + new Vector2(0f, -68f), "?", 74, Palette.White with { A = 0.36f }, 8, HorizontalAlignment.Center, 120f);
         Toon.Text(this, new Vector2(nC.X, h * 0.785f), "3. BIENTÔT…", 22, Palette.Metal, 5, HorizontalAlignment.Center, 320f);
+    }
+
+    /// <summary>Optional beach stop between worlds 1 and 2 (spec 018): sand islet, palm tree and parasol.</summary>
+    private void DrawBeachIslet(Vector2 size)
+    {
+        float w = size.X, h = size.Y;
+        var c = new Vector2(w * 0.335f, h * 0.37f); // under node P-1
+        this.SpanColoredPolygon(Toon.EllipsePoints(stackalloc Vector2[24], c + new Vector2(0f, 16f), new Vector2(w * 0.092f, h * 0.082f)), SeaNode.Foam);
+        this.SpanColoredPolygon(Toon.EllipsePoints(stackalloc Vector2[24], c + new Vector2(0f, 14f), new Vector2(w * 0.086f, h * 0.074f)), SeaNode.Surface);
+        this.SpanColoredPolygon(Toon.EllipsePoints(stackalloc Vector2[24], c + new Vector2(0f, 6f), new Vector2(w * 0.068f, h * 0.054f)), PlatformNode.SandMid);
+        this.SpanColoredPolygon(Toon.EllipsePoints(stackalloc Vector2[24], c, new Vector2(w * 0.064f, h * 0.048f)), PlatformNode.SandLight);
+
+        var top = c + new Vector2(-96f, -92f);
+        Toon.TaperedStroke(this, [c + new Vector2(-72f, 8f), c + new Vector2(-78f, -44f), top], 13f, 8f, Palette.Wood, null, Palette.Ink, 2f);
+        for (int i = 0; i < 5; i++)
+        {
+            float a = Mathf.Pi * (1.12f + 0.19f * i);
+            var tip = top + new Vector2(Mathf.Cos(a) * 52f, Mathf.Sin(a) * 26f + 12f);
+            Toon.Poly(this, [top, top.Lerp(tip, 0.5f) + new Vector2(0f, -15f), tip, top.Lerp(tip, 0.5f) + new Vector2(0f, 2f)], Palette.Lettuce, 2f);
+        }
+
+        Toon.Stroke(this, c + new Vector2(76f, 8f), c + new Vector2(84f, -46f), 4f, Palette.White, 2f);
+        Toon.Poly(this, [c + new Vector2(50f, -40f), c + new Vector2(64f, -62f), c + new Vector2(87f, -68f), c + new Vector2(108f, -58f), c + new Vector2(118f, -34f)], Palette.TntRed, 2.2f);
+        Toon.Text(this, c + new Vector2(0f, 92f), "ESCALE PLAGE", 20, SeaNode.Foam, 5, HorizontalAlignment.Center, 300f);
     }
 
     private void DrawMapCloud(Vector2 c, float scale, Color col)

@@ -18,7 +18,7 @@ public partial class ExitNode : Node2D, IBakedArt
 
     public override void _Draw()
     {
-        bool hell = _theme == LevelTheme.Hell;
+        bool hell = _theme == LevelTheme.Hell, beach = _theme == LevelTheme.Beach;
         var center = new Vector2(110f, 0f);
         const int archStones = 9;
         for (int i = 0; i < archStones; i++)
@@ -27,6 +27,7 @@ public partial class ExitNode : Node2D, IBakedArt
             var pos = center + new Vector2(Mathf.Cos(a) * 126f, Mathf.Sin(a) * 176f);
             var col = hell
                 ? (i % 2 == 0 ? Palette.HellRock : Palette.HellRockDark)
+                : beach ? (i % 2 == 0 ? PlatformNode.SandLight : PlatformNode.SandMid)
                 : (i % 2 == 0 ? Palette.StoneWarm : Palette.StoneCool);
             Toon.ShadedEllipse(this, pos, new Vector2(28f, 22f), col, 4f, a + Mathf.Pi * 0.5f, shade: 0.28f);
         }
@@ -47,7 +48,7 @@ public partial class ExitNode : Node2D, IBakedArt
             Toon.Poly(this, [center + new Vector2(-80f, -150f), center + new Vector2(-118f, -230f), center + new Vector2(-42f, -172f)], Palette.LavaMid, 3f);
             Toon.Poly(this, [center + new Vector2(80f, -150f), center + new Vector2(118f, -230f), center + new Vector2(42f, -172f)], Palette.LavaMid, 3f);
         }
-        else
+        else if (!beach)
         {
             Toon.MossClump(this, center + new Vector2(-36f, -184f), 64f, 22f, Palette.MossLush, Palette.MossDeep, Palette.MossHighlight, 2.5f);
             Toon.MossClump(this, center + new Vector2(32f, -182f), 58f, 20f, Palette.MossLush, Palette.MossDeep, Palette.MossHighlight, 2.5f);

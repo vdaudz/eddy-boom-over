@@ -19,7 +19,7 @@ Relier les niveaux du jeu (*Le Marais de la Litière* `1-1` et *L'Enfer du Volca
 | WM-04 | Un objet `WorldProgress` ou une chaîne JSON vide/corrompue | On appelle `ToJson()` / `FromJson()` | La sérialisation est fidèle et les données invalides ne lèvent aucune exception | `WorldMapTests.WM04_Json_roundtrip_and_corrupt_input_safety` |
 | WM-05 | Un `WorldMapNavigator` sur la carte | On se déplace et on tente de lancer un nœud | Refuse `Locked` et `ComingSoon`, autorise `EnterLevel` sur un nœud débloqué | `WorldMapTests.WM05_Navigator_moves_and_guards_locked_or_coming_soon_nodes` |
 | WM-06 | L'option `UnlockAll` activée | On vérifie `2-1` | Tous les niveaux jouables sont immédiatement débloqués | `WorldMapTests.WM06_UnlockAll_unlocks_every_playable_level` |
-| WM-07 | L'écran `WorldMapNode` ouvert | Le joueur navigue avec `ActionNames` | La carte simplifiée affiche les 2 niveaux implémentés (`1-1`, `2-1`) et le 3e niveau éventuel (`3-1`), le ruban de compteurs et le Petit Barbare animé | manuel |
+| WM-07 | L'écran `WorldMapNode` ouvert | Le joueur navigue avec `ActionNames` | La carte simplifiée affiche les 3 niveaux implémentés (`1-1`, `P-1` (spec 018), `2-1`) et le 3e niveau éventuel (`3-1`), le ruban de compteurs et le Petit Barbare animé | manuel |
 
 ## Hors périmètre
 - Niveau `3-1` jouable (jalon `ComingSoon` éventuel sur la carte).
