@@ -554,7 +554,6 @@ public partial class PlayerVisual : Node2D
         Toon.Glint(this, new Vector2(25.6f, -77.6f), new Vector2(27.4f, -78f), 1.3f, dead ? 0.1f : 0.6f);
 
         if (helmet) DrawHelmet();
-        if (!dead) DrawBrows();
     }
 
     private void DrawBackHair(Vector2 sway)
@@ -588,17 +587,6 @@ public partial class PlayerVisual : Node2D
         DrawEye(e2, 8.4f * p.EyeWide);
 
         DrawMouth(new Vector2(13f, -69.2f), p.MouthOpen, p.MouthWidth, p.Smile, p.Teeth);
-    }
-
-    /// <summary>Over the helmet band: anger pushes the brows down onto the eyes, worry lifts their inner ends.</summary>
-    private void DrawBrows()
-    {
-        float mood = _pose.Brow, press = MathF.Max(0f, mood);
-        Vector2 b1 = new(4.4f, -92.4f + 2.6f * press), b2 = new(20.6f, -91.4f + 2.4f * press);
-        ReadOnlySpan<Vector2> brow1 = [b1 + new Vector2(-6.6f, -2.4f * mood), b1 + new Vector2(0f, -0.8f), b1 + new Vector2(6f, 3.4f * mood)];
-        ReadOnlySpan<Vector2> brow2 = [b2 + new Vector2(-4.6f, 3f * mood), b2 + new Vector2(0f, -0.8f), b2 + new Vector2(5.6f, -2.2f * mood)];
-        Paint.Limb(this, brow1, 2.8f, 4f, C(Palette.HairDark), CharacterMaterial.Fur, 0.9f);
-        Paint.Limb(this, brow2, 4f, 2.4f, C(Palette.HairDark), CharacterMaterial.Fur, 0.9f);
     }
 
     private void DrawEye(Vector2 center, float radius)
