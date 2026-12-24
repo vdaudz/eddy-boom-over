@@ -1,30 +1,44 @@
 using EddyBoomOver.Core.Input;
 using EddyBoomOver.Core.Level;
 using EddyBoomOver.Core.Progress;
+using EddyBoomOver.Core.World;
 using EddyBoomOver.Game.Input;
 using EddyBoomOver.Game.Render;
-using EddyBoomOver.Game.World;
 using Godot;
+using NVec = System.Numerics.Vector2;
 
 namespace EddyBoomOver.Game.UI;
 
 /// <summary>
-/// Simplified illustrated progression map (spec 012):
-/// 3 playable levels (1-1 Swamp, P-1 Beach stop, 2-1 Hell + Boss) and 1 optional coming-soon milestone (3-1).
+/// 16-bit retro pixel-art progression map (spec 012, Revision 3).
+/// Virtual 480×270 canvas scaled with Nearest filtering, solid continuous routes (zero dots),
+/// pixel-snapped animated sprites, and SNES-style framed UI panels.
 /// </summary>
 public partial class WorldMapNode : Control
 {
+    private static readonly Vector2 VirtualSize = new(WorldMapArt.VirtualWidth, WorldMapArt.VirtualHeight);
+
     private readonly WorldProgress _progress;
     private readonly WorldMapNavigator _nav = new();
     private readonly Action<string> _onLaunch;
     private readonly HoldCombo _quitCombo = new(1.0f);
 
+    private ImageTexture? _mapTexture;
+    private WorldMapPixelSprites? _sprites;
+
     private float _time;
+    private int _heroFromIndex;
+    private int _heroToIndex;
+    private float _heroTravelT = 1f;
     private Vector2 _heroPos;
     private float _moveCooldown;
     private float _shakeTimer;
     private string? _toast;
     private float _toastTimer;
+
+    private string? _mapShotPath;
+    private int _shotFrames;
+    private bool _shotTaken;
 
     public WorldMapNode() : this(new WorldProgress(), _ => { }) { }
 
@@ -35,11 +49,23 @@ public partial class WorldMapNode : Control
         Name = "WorldMap";
         MouseFilter = MouseFilterEnum.Ignore;
         if (!string.IsNullOrEmpty(initialSelection)) _nav.SelectById(initialSelection);
+        _heroFromIndex = _nav.SelectedIndex;
+        _heroToIndex = _nav.SelectedIndex;
     }
 
     public override void _Ready()
     {
         SetAnchorsPreset(LayoutPreset.FullRect);
+        TextureFilter = TextureFilterEnum.Nearest;
+
+        var args = OS.GetCmdlineUserArgs();
+        _mapShotPath = args.FirstOrDefault(a => a.StartsWith("--mapshot="))?.Split('=', 2)[1];
+
+        bool beachUnlocked = _progress.IsUnlocked(LevelCatalog.BeachId);
+        bool hellUnlocked = _progress.IsUnlocked(LevelCatalog.HellId);
+        _mapTexture = WorldMapArt.BuildStaticMapTexture(beachUnlocked, hellUnlocked);
+        _sprites = WorldMapArt.BuildSprites();
+
         _heroPos = NodePos(GetViewportRect().Size, _nav.SelectedNode);
     }
 
@@ -51,6 +77,8 @@ public partial class WorldMapNode : Control
         _shakeTimer = MathF.Max(0f, _shakeTimer - dt);
         _toastTimer = MathF.Max(0f, _toastTimer - dt);
 
+        var size = GetViewportRect().Size;
+
         var tree = GetTree();
         bool select = Godot.Input.IsActionPressed(ActionNames.Restart);
         bool start = Godot.Input.IsActionPressed(ActionNames.Pause);
@@ -60,10 +88,11 @@ public partial class WorldMapNode : Control
             return;
         }
 
-        float mx = Godot.Input.GetAxis(ActionNames.MoveLeft, ActionNames.MoveRight);
-        float my = Godot.Input.GetAxis(ActionNames.MoveUp, ActionNames.MoveDown);
-        if (_moveCooldown <= 0f)
+        if (_mapShotPath is null && _moveCooldown <= 0f)
         {
+            float mx = Godot.Input.GetAxis(ActionNames.MoveLeft, ActionNames.MoveRight);
+            float my = Godot.Input.GetAxis(ActionNames.MoveUp, ActionNames.MoveDown);
+            int prev = _nav.SelectedIndex;
             if (mx > 0.5f || my < -0.5f)
             {
                 _nav.Move(1);
@@ -74,9 +103,16 @@ public partial class WorldMapNode : Control
                 _nav.Move(-1);
                 _moveCooldown = 0.2f;
             }
+
+            if (_nav.SelectedIndex != prev)
+            {
+                _heroFromIndex = prev;
+                _heroToIndex = _nav.SelectedIndex;
+                _heroTravelT = 0f;
+            }
         }
 
-        if (Godot.Input.IsActionJustPressed(ActionNames.Jump) || (Godot.Input.IsActionJustPressed(ActionNames.Pause) && !select))
+        if (_mapShotPath is null && (Godot.Input.IsActionJustPressed(ActionNames.Jump) || (Godot.Input.IsActionJustPressed(ActionNames.Pause) && !select)))
         {
             switch (_nav.TryActivate(_progress, out var id))
             {
@@ -96,27 +132,67 @@ public partial class WorldMapNode : Control
             }
         }
 
-        var target = NodePos(GetViewportRect().Size, _nav.SelectedNode);
-        _heroPos = _heroPos.Lerp(target, MathF.Min(1f, dt * 10f));
+        if (_heroTravelT < 1f)
+            _heroTravelT = MathF.Min(1f, _heroTravelT + dt * 3.2f);
+        var hp = WorldMapLayout.EvalHeroPosition(_heroFromIndex, _heroToIndex, _heroTravelT, new NVec(size.X, size.Y));
+        _heroPos = new Vector2(hp.X, hp.Y);
+
         QueueRedraw();
+
+        if (_mapShotPath is not null && !_shotTaken)
+        {
+            _shotFrames++;
+            if (_shotFrames >= 8)
+            {
+                _shotTaken = true;
+                _ = CaptureMapShot(_mapShotPath);
+            }
+        }
+    }
+
+    private async Task CaptureMapShot(string path)
+    {
+        await ToSignal(RenderingServer.Singleton, RenderingServer.SignalName.FramePostDraw);
+        var dir = System.IO.Path.GetDirectoryName(path);
+        if (!string.IsNullOrEmpty(dir)) System.IO.Directory.CreateDirectory(dir);
+        var img = GetViewport().GetTexture().GetImage();
+        var err = img.SavePng(path);
+        GD.Print($"[mapshot] {path} {err}");
+        GetTree().Quit(err == Error.Ok ? 0 : 1);
     }
 
     private static Vector2 NodePos(Vector2 size, MapNodeDef n) => new(n.MapNormPos.X * size.X, n.MapNormPos.Y * size.Y);
 
+    private static Vector2 Snap(Vector2 p, Vector2 px) => new(MathF.Floor(p.X / px.X) * px.X, MathF.Floor(p.Y / px.Y) * px.Y);
+
+    private void BlitSprite(Texture2D tex, Vector2 center, Vector2 px, float extraScale = 1f)
+    {
+        var drawSize = tex.GetSize() * px * extraScale;
+        var pos = Snap(center - drawSize * 0.5f, px);
+        DrawTextureRect(tex, new Rect2(pos, drawSize), false);
+    }
+
     public override void _Draw()
     {
         var size = GetViewportRect().Size;
-        DrawBiomes(size);
-        DrawPaths(size);
-        DrawNodes(size);
-        DrawHeroMarker();
-        DrawTopRibbon(size);
-        DrawBottomCard(size);
+        var px = size / VirtualSize;
+
+        if (_mapTexture is not null)
+            DrawTextureRect(_mapTexture, new Rect2(Vector2.Zero, size), false);
+
+        if (_sprites is null) return;
+
+        DrawAnimatedOverlay(size, px, _sprites);
+        DrawNodes(size, px, _sprites);
+        DrawRegionPlaques(size, px);
+        DrawHeroMarker(px, _sprites);
+        DrawTopRibbon(size, px, _sprites);
+        DrawBottomCard(size, px);
 
         if (_toastTimer > 0f && _toast is not null)
         {
             float a = MathF.Min(1f, _toastTimer * 1.5f);
-            Toon.Text(this, _heroPos + new Vector2(0f, -110f), _toast, 30, Palette.Gold with { A = a }, 7, HorizontalAlignment.Center, 500f);
+            Toon.Text(this, _heroPos + new Vector2(0f, -118f), _toast, 30, Palette.Gold with { A = a }, 7, HorizontalAlignment.Center, 500f);
         }
 
         if (_quitCombo.Progress > 0f)
@@ -125,204 +201,220 @@ public partial class WorldMapNode : Control
         }
     }
 
-    private void DrawBiomes(Vector2 size)
+    private void DrawAnimatedOverlay(Vector2 size, Vector2 px, WorldMapPixelSprites sprites)
     {
-        float w = size.X, h = size.Y;
-        // Soft dusk-to-parchment sky & warm horizon backdrop.
-        Toon.GradientRect(this, new Rect2(0f, 0f, w, h * 0.42f), new Color("5a4c6e"), new Color("c98d66"));
-        Toon.GradientRect(this, new Rect2(0f, h * 0.42f, w, h * 0.58f), new Color("35545e"), new Color("1f353d"));
-
-        // Soft drifting background clouds.
-        DrawMapCloud(new Vector2(w * 0.16f, h * 0.24f), 1.0f, new Color("f4e6d2") with { A = 0.22f });
-        DrawMapCloud(new Vector2(w * 0.78f, h * 0.23f), 1.2f, new Color("f4e6d2") with { A = 0.18f });
-
-        // 1. World 1 — Le Marais de la Litière (left island).
-        var swC = new Vector2(w * 0.20f, h * 0.62f);
-        this.SpanColoredPolygon(Toon.EllipsePoints(stackalloc Vector2[24], swC + new Vector2(0f, 18f), new Vector2(w * 0.165f, h * 0.155f)), new Color("2f4d28"));
-        this.SpanColoredPolygon(Toon.EllipsePoints(stackalloc Vector2[24], swC, new Vector2(w * 0.155f, h * 0.135f)), Palette.SwampMid);
-        this.SpanColoredPolygon(Toon.EllipsePoints(stackalloc Vector2[20], swC + new Vector2(-12f, -6f), new Vector2(w * 0.10f, h * 0.07f)), Palette.SwampSurface);
-        // Tiny wooden dock & bubbling pool.
-        Toon.Rect(this, new Rect2(swC + new Vector2(-w * 0.115f, -14f), new Vector2(54f, 22f)), Palette.Wood, 2.2f);
-        DrawCircle(swC + new Vector2(-w * 0.06f, -38f), 6f, Palette.SwampShimmer with { A = 0.8f });
-        DrawCircle(swC + new Vector2(-w * 0.04f, -26f), 4f, Palette.SwampShimmer with { A = 0.75f });
-        // Two playful purple tentacles peeking behind the swamp.
-        Toon.TaperedStroke(this, [swC + new Vector2(w * 0.06f, -30f), swC + new Vector2(w * 0.075f, -72f), swC + new Vector2(w * 0.055f, -104f)], 16f, 5f, Palette.Octopus, null, Palette.OctopusDark, 2.2f);
-        Toon.TaperedStroke(this, [swC + new Vector2(w * 0.095f, -22f), swC + new Vector2(w * 0.112f, -58f), swC + new Vector2(w * 0.125f, -84f)], 13f, 4f, Palette.Octopus, null, Palette.OctopusDark, 2.2f);
-        Toon.Text(this, new Vector2(swC.X, h * 0.785f), "1. MARAIS DE LA LITIÈRE", 22, Palette.White, 5, HorizontalAlignment.Center, 380f);
-
-        // 2. World 2 — L'Enfer du Volcan + Boss (center island).
-        var hC = new Vector2(w * 0.52f, h * 0.52f);
-        this.SpanColoredPolygon(Toon.EllipsePoints(stackalloc Vector2[24], hC + new Vector2(0f, 34f), new Vector2(w * 0.175f, h * 0.165f)), Palette.HellRockDark);
-        this.SpanColoredPolygon(Toon.EllipsePoints(stackalloc Vector2[24], hC + new Vector2(0f, 18f), new Vector2(w * 0.16f, h * 0.14f)), new Color("5c2624"));
-        // Volcano cone behind node 2-1.
-        var vBase = hC + new Vector2(0f, 10f);
-        ReadOnlySpan<Vector2> volcano =
-        [
-            vBase + new Vector2(-148f, 34f),
-            vBase + new Vector2(-46f, -158f),
-            vBase + new Vector2(46f, -158f),
-            vBase + new Vector2(148f, 34f),
-        ];
-        this.SpanColoredPolygon(volcano, Palette.HellRock);
-        Toon.Closed(this, volcano, Palette.Ink, 3.0f);
-        // Glowing lava crater + flow.
-        this.SpanColoredPolygon([vBase + new Vector2(-42f, -158f), vBase + new Vector2(42f, -158f), vBase + new Vector2(18f, -124f), vBase + new Vector2(-18f, -124f)], Palette.LavaSurface);
-        this.SpanPolyline([vBase + new Vector2(-10f, -138f), vBase + new Vector2(-30f, -68f), vBase + new Vector2(-16f, 10f)], Palette.LavaSurface, 10f, true);
-        Toon.Glow(this, vBase + new Vector2(0f, -158f), 110f, Palette.LavaSurface with { A = 0.42f });
-        // Smoke puff & mini Boss Chat-Bombe silhouette atop the crater.
-        DrawMapCloud(vBase + new Vector2(48f, -206f), 0.72f, Palette.AshMist with { A = 0.55f });
-        var bc = vBase + new Vector2(0f, -182f);
-        Toon.Poly(this, [bc + new Vector2(-20f, -4f), bc + new Vector2(-19f, -26f), bc + new Vector2(-6f, -14f)], Palette.CatPurple, 2.2f);
-        Toon.Poly(this, [bc + new Vector2(20f, -4f), bc + new Vector2(19f, -26f), bc + new Vector2(6f, -14f)], Palette.CatPurple, 2.2f);
-        Toon.ShadedEllipse(this, bc, new Vector2(24f, 20f), Palette.CatPurple, 2.4f, shade: 0.25f);
-        DrawCircle(bc + new Vector2(-8f, -3f), 5.2f, Palette.White);
-        DrawCircle(bc + new Vector2(8f, -3f), 5.2f, Palette.White);
-        DrawCircle(bc + new Vector2(-8f, -3f), 2.1f, Palette.Ink);
-        DrawCircle(bc + new Vector2(8f, -3f), 2.1f, Palette.Ink);
-        Toon.Text(this, new Vector2(hC.X, h * 0.785f), "2. L'ENFER DU VOLCAN", 22, Palette.LavaCore, 5, HorizontalAlignment.Center, 380f);
-
-        DrawBeachIslet(size);
-
-        // 3. Optional 3rd world — À venir (right misty island).
-        var nC = new Vector2(w * 0.82f, h * 0.58f);
-        this.SpanColoredPolygon(Toon.EllipsePoints(stackalloc Vector2[22], nC + new Vector2(0f, 18f), new Vector2(w * 0.125f, h * 0.125f)), new Color("363547"));
-        this.SpanColoredPolygon(Toon.EllipsePoints(stackalloc Vector2[22], nC, new Vector2(w * 0.115f, h * 0.105f)), new Color("4d4a61"));
-        DrawMapCloud(nC + new Vector2(-w * 0.06f, -52f), 0.72f, new Color("cfc8dc") with { A = 0.28f });
-        DrawMapCloud(nC + new Vector2(w * 0.05f, -38f), 0.65f, new Color("cfc8dc") with { A = 0.24f });
-        Toon.Text(this, nC + new Vector2(0f, -68f), "?", 74, Palette.White with { A = 0.36f }, 8, HorizontalAlignment.Center, 120f);
-        Toon.Text(this, new Vector2(nC.X, h * 0.785f), "3. BIENTÔT…", 22, Palette.Metal, 5, HorizontalAlignment.Center, 320f);
-    }
-
-    /// <summary>Optional beach stop between worlds 1 and 2 (spec 018): sand islet, palm tree and parasol.</summary>
-    private void DrawBeachIslet(Vector2 size)
-    {
-        float w = size.X, h = size.Y;
-        var c = new Vector2(w * 0.335f, h * 0.37f); // under node P-1
-        this.SpanColoredPolygon(Toon.EllipsePoints(stackalloc Vector2[24], c + new Vector2(0f, 16f), new Vector2(w * 0.092f, h * 0.082f)), SeaNode.Foam);
-        this.SpanColoredPolygon(Toon.EllipsePoints(stackalloc Vector2[24], c + new Vector2(0f, 14f), new Vector2(w * 0.086f, h * 0.074f)), SeaNode.Surface);
-        this.SpanColoredPolygon(Toon.EllipsePoints(stackalloc Vector2[24], c + new Vector2(0f, 6f), new Vector2(w * 0.068f, h * 0.054f)), PlatformNode.SandMid);
-        this.SpanColoredPolygon(Toon.EllipsePoints(stackalloc Vector2[24], c, new Vector2(w * 0.064f, h * 0.048f)), PlatformNode.SandLight);
-
-        var top = c + new Vector2(-96f, -92f);
-        Toon.TaperedStroke(this, [c + new Vector2(-72f, 8f), c + new Vector2(-78f, -44f), top], 13f, 8f, Palette.Wood, null, Palette.Ink, 2f);
-        for (int i = 0; i < 5; i++)
+        // 1. Crisp blinking SNES sea glints (2-3 Hz rhythm).
+        int blinkTick = (int)(_time * 3f);
+        for (int i = 0; i < 14; i++)
         {
-            float a = Mathf.Pi * (1.12f + 0.19f * i);
-            var tip = top + new Vector2(Mathf.Cos(a) * 52f, Mathf.Sin(a) * 26f + 12f);
-            Toon.Poly(this, [top, top.Lerp(tip, 0.5f) + new Vector2(0f, -15f), tip, top.Lerp(tip, 0.5f) + new Vector2(0f, 2f)], Palette.Lettuce, 2f);
+            if (((blinkTick + i * 3) & 3) != 0) continue;
+            float gx = (18f + Toon.Hash(i, 61) * 440f) * px.X;
+            float gy = (48f + Toon.Hash(i, 62) * 180f) * px.Y;
+            float w = (i % 2 == 0 ? 6f : 4f) * px.X;
+            var pos = Snap(new Vector2(gx, gy), px);
+            DrawRect(new Rect2(pos, new Vector2(w, px.Y)), new Color("e8fffc") with { A = 0.72f });
         }
 
-        Toon.Stroke(this, c + new Vector2(76f, 8f), c + new Vector2(84f, -46f), 4f, Palette.White, 2f);
-        Toon.Poly(this, [c + new Vector2(50f, -40f), c + new Vector2(64f, -62f), c + new Vector2(87f, -68f), c + new Vector2(108f, -58f), c + new Vector2(118f, -34f)], Palette.TntRed, 2.2f);
-        Toon.Text(this, c + new Vector2(0f, 92f), "ESCALE PLAGE", 20, SeaNode.Foam, 5, HorizontalAlignment.Center, 300f);
-    }
-
-    private void DrawMapCloud(Vector2 c, float scale, Color col)
-    {
-        DrawCircle(c + new Vector2(-28f * scale, 4f * scale), 22f * scale, col);
-        DrawCircle(c + new Vector2(0f, -6f * scale), 30f * scale, col);
-        DrawCircle(c + new Vector2(30f * scale, 4f * scale), 21f * scale, col);
-    }
-
-    private void DrawPaths(Vector2 size)
-    {
-        var nodes = _nav.Nodes;
-        for (int i = 0; i < nodes.Count - 1; i++)
+        // 2. Square pixel bubbles popping in the toxic swamp pool (1-1).
+        var pool = new Vector2(109f * px.X, 169f * px.Y);
+        for (int i = 0; i < 3; i++)
         {
-            var a = NodePos(size, nodes[i]);
-            var b = NodePos(size, nodes[i + 1]);
-            bool unlocked = nodes[i + 1].IsPlayable && _progress.IsUnlocked(nodes[i + 1].Id);
-            var col = unlocked ? Palette.Gold : nodes[i + 1].IsPlayable ? Palette.Smoke : Palette.White with { A = 0.38f };
-            DrawDashedCurve(a, b, i == 0 ? -42f : 34f, col);
+            float phase = (_time * 0.9f + i * 0.34f) % 1f;
+            int bs = phase < 0.5f ? 2 : 3;
+            var bp = Snap(pool + new Vector2((Toon.Hash(i, 71) - 0.5f) * 28f * px.X, (Toon.Hash(i, 72) - 0.5f) * 16f * px.Y), px);
+            var col = phase < 0.75f ? new Color("d6ff9e") : new Color("fffdf5");
+            DrawRect(new Rect2(bp, new Vector2(bs * px.X, bs * px.Y)), col);
         }
+
+        // 3. Pulsing lava pixel squares + rising square smoke + animated mini Boss Cat atop 2-1.
+        var crater = new Vector2(286f * px.X, 130f * px.Y);
+        int lavaTick = (int)(_time * 4f);
+        for (int i = 0; i < 4; i++)
+        {
+            float ox = MathF.Floor((Toon.Hash(i + lavaTick % 2, 81) - 0.5f) * 22f);
+            float oy = MathF.Floor((Toon.Hash(i + lavaTick % 3, 82) - 0.5f) * 6f);
+            var lp = Snap(crater + new Vector2(ox * px.X, oy * px.Y), px);
+            DrawRect(new Rect2(lp, new Vector2(2f * px.X, px.Y)), (i + lavaTick) % 2 == 0 ? new Color("fff6a8") : new Color("ff9b1a"));
+        }
+
+        for (int i = 0; i < 3; i++)
+        {
+            float p = (_time * 0.32f + i * 0.33f) % 1f;
+            var sp = Snap(crater + new Vector2((9f + p * 18f) * px.X, (-6f - p * 24f) * px.Y), px);
+            float s = (3f + MathF.Floor(p * 4f));
+            DrawRect(new Rect2(sp, new Vector2(s * px.X, s * px.Y)), new Color("6e4d48") with { A = (1f - p) * 0.65f });
+        }
+
+        int bossFrame = ((int)(_time * 6f)) & 1;
+        BlitSprite(sprites.BossCatFrames[bossFrame], crater + new Vector2(0f, -8f * px.Y), px, 1.0f);
+
+        // 4. Crisp 16-bit pixel clouds drifting gently around World 3 (3-1).
+        float cDrift = MathF.Round(MathF.Sin(_time * 0.9f) * 3f) * px.X;
+        BlitSprite(sprites.Cloud, new Vector2(364f * px.X + cDrift, 86f * px.Y), px, 1.0f);
+        BlitSprite(sprites.Cloud, new Vector2(448f * px.X - cDrift, 82f * px.Y), px, 1.0f);
+        BlitSprite(sprites.Cloud, new Vector2(444f * px.X + cDrift, 162f * px.Y), px, 1.0f);
+        BlitSprite(sprites.Cloud, new Vector2(368f * px.X - cDrift, 160f * px.Y), px, 1.0f);
+
+        // Floating "?" above the coming-soon factory.
+        float qBob = MathF.Round(MathF.Sin(_time * 2.8f) * 2f) * px.Y;
+        Toon.Text(this, new Vector2(size.X * 0.845f, size.Y * 0.305f + qBob), "?", 60, Palette.White, 8, HorizontalAlignment.Center, 120f);
     }
 
-    private void DrawDashedCurve(Vector2 a, Vector2 b, float arcHeight, Color col)
+    private void DrawNodes(Vector2 size, Vector2 px, WorldMapPixelSprites sprites)
     {
-        var mid = a.Lerp(b, 0.5f) + new Vector2(0f, arcHeight);
-        var curve = Toon.Quadratic(stackalloc Vector2[25], new System.Numerics.Vector2(a.X, a.Y), new System.Numerics.Vector2(mid.X, mid.Y), new System.Numerics.Vector2(b.X, b.Y));
-        for (int i = 0; i < curve.Length - 1; i += 2)
-            DrawLine(curve[i], curve[i + 1], col, 6f, true);
-    }
+        int flagFrame = ((int)(_time * 5f)) & 1;
 
-    private void DrawNodes(Vector2 size)
-    {
         for (int i = 0; i < _nav.Nodes.Count; i++)
         {
             var n = _nav.Nodes[i];
-            var p = NodePos(size, n);
+            var p = Snap(NodePos(size, n), px);
             bool sel = i == _nav.SelectedIndex;
             bool unlocked = _progress.IsUnlocked(n.Id);
             bool done = n.IsPlayable && _progress.GetRecord(n.Id).Completed;
 
-            float pulse = sel ? 1.15f + 0.08f * MathF.Sin(_time * 8f) : 1f;
-            if (sel) Toon.Glow(this, p, 72f, (unlocked ? Palette.Gold : Palette.TntRed) with { A = 0.45f });
+            // Retro stepped selection brackets pulsing around the active node.
+            if (sel)
+            {
+                bool big = ((int)(_time * 4f) & 1) == 0;
+                float rx = (big ? 16f : 14f) * px.X;
+                float ry = (big ? 10f : 9f) * px.Y;
+                var selCol = unlocked ? Palette.Gold : Palette.TntRed;
+                DrawPixelBrackets(p, rx, ry, px, selCol);
+            }
 
-            DrawSetTransform(p, 0f, new Vector2(pulse, pulse));
-            var disc = !n.IsPlayable ? Palette.Smoke : done ? Palette.Gold : unlocked ? Palette.Spark : new Color("5c5557");
-            Toon.ShadedEllipse(this, Vector2.Zero, new Vector2(42f, 25f), disc, 3.2f, shade: 0.22f);
+            var padTex = !n.IsPlayable ? sprites.PadMystery
+                : done ? sprites.PadGold
+                : unlocked ? sprites.PadRed
+                : sprites.PadLocked;
+            BlitSprite(padTex, p, px, 1.0f);
 
             if (n.IsPlayable && unlocked)
             {
-                Toon.Stroke(this, new Vector2(0f, -6f), new Vector2(0f, -62f), 5.5f, Palette.WoodDark, 2.2f);
-                var fCol = done ? Palette.Gold : Palette.TntRed;
-                Toon.Poly(this, [new(2f, -62f), new(40f, -49f), new(2f, -36f)], fCol, 2.2f);
+                var flagTex = done ? sprites.FlagGold[flagFrame] : sprites.FlagRed[flagFrame];
+                BlitSprite(flagTex, p + new Vector2(5f * px.X, -11f * px.Y), px, 1.0f);
             }
             else if (!n.IsPlayable)
             {
-                Toon.Text(this, new Vector2(0f, 8f), "?", 28, Palette.White, 5, HorizontalAlignment.Center, 60f);
+                Toon.Text(this, p + new Vector2(0f, 7f), "?", 28, Palette.White, 6, HorizontalAlignment.Center, 60f);
             }
             else
             {
-                Toon.Rect(this, new Rect2(-12f, -25f, 24f, 20f), Palette.Metal, 2.2f);
-                DrawArc(new Vector2(0f, -25f), 8f, Mathf.Pi, Mathf.Tau, 10, Palette.Ink, 3.2f, true);
+                BlitSprite(sprites.Padlock, p + new Vector2(0f, -6f * px.Y), px, 1.0f);
             }
 
-            DrawSetTransform(Vector2.Zero, 0f, Vector2.One);
-            Toon.Text(this, p + new Vector2(0f, 48f), n.Id, 26, n.HasBoss ? Palette.LavaCore : Palette.White, 6, HorizontalAlignment.Center, 120f);
+            // Crisp retro pill label beneath each pad (plenty of inner breathing room).
+            var pillW = 86f;
+            var pillH = 38f;
+            var pillRect = new Rect2(p.X - pillW * 0.5f, p.Y + 34f, pillW, pillH);
+            DrawRetroBox(pillRect, n.HasBoss ? new Color("5a1a1a") : new Color("f7ecd0"), n.HasBoss ? Palette.LavaSurface : new Color("1c1614"), 2.5f);
+            Toon.Text(this, new Vector2(p.X, pillRect.Position.Y + 26f), n.Id, 22, n.HasBoss ? Palette.LavaCore : Palette.Ink, 0, HorizontalAlignment.Center, pillW);
+
             if (n.HasBoss)
-                Toon.Text(this, p + new Vector2(0f, 74f), "BOSS", 16, Palette.Gold, 4, HorizontalAlignment.Center, 100f);
+            {
+                var bossRect = new Rect2(p.X - 38f, pillRect.End.Y + 4f, 76f, 28f);
+                DrawRetroBox(bossRect, Palette.TntRed, Palette.Gold, 2.2f);
+                Toon.Text(this, new Vector2(p.X, bossRect.Position.Y + 20f), "BOSS", 16, Palette.Gold, 2, HorizontalAlignment.Center, 76f);
+            }
         }
     }
 
-    private void DrawHeroMarker()
+    private void DrawPixelBrackets(Vector2 center, float rx, float ry, Vector2 px, Color col)
     {
-        float hop = MathF.Abs(MathF.Sin(_time * 6.5f)) * 10f;
-        float shake = _shakeTimer > 0f ? MathF.Sin(_time * 60f) * 8f : 0f;
-        var p = _heroPos + new Vector2(shake, -34f - hop);
+        float armX = 5f * px.X;
+        float armY = 3f * px.Y;
+        var ink = new Color("1c1614");
+        void Corner(float sx, float sy)
+        {
+            var c = new Vector2(center.X + sx * rx, center.Y + sy * ry);
+            var hPos = new Vector2(sx > 0 ? c.X - armX : c.X, sy > 0 ? c.Y - px.Y : c.Y);
+            var vPos = new Vector2(sx > 0 ? c.X - px.X : c.X, sy > 0 ? c.Y - armY : c.Y);
+            DrawRect(new Rect2(hPos - new Vector2(px.X * 0.5f, px.Y * 0.5f), new Vector2(armX + px.X, 2f * px.Y)), ink);
+            DrawRect(new Rect2(vPos - new Vector2(px.X * 0.5f, px.Y * 0.5f), new Vector2(2f * px.X, armY + px.Y)), ink);
+            DrawRect(new Rect2(hPos, new Vector2(armX, px.Y)), col);
+            DrawRect(new Rect2(vPos, new Vector2(px.X, armY)), col);
+        }
 
-        // Mini Petit Barbare silhouette (tunic + horned golden helmet + bat).
-        Toon.Rect(this, new Rect2(p + new Vector2(-11f, -26f), new Vector2(22f, 24f)), Palette.Tunic, 2.4f);
-        Toon.Circle(this, p + new Vector2(0f, -36f), 14f, Palette.Skin, 2.4f);
-        Toon.Poly(this, [p + new Vector2(-14f, -40f), p + new Vector2(14f, -40f), p + new Vector2(10f, -54f), p + new Vector2(-10f, -54f)], Palette.Helmet, 2.4f);
-        Toon.Poly(this, [p + new Vector2(-12f, -48f), p + new Vector2(-24f, -58f), p + new Vector2(-8f, -56f)], Palette.Horn, 2.0f);
-        Toon.Poly(this, [p + new Vector2(12f, -48f), p + new Vector2(24f, -58f), p + new Vector2(8f, -56f)], Palette.Horn, 2.0f);
-        DrawCircle(p + new Vector2(-4f, -36f), 2.2f, Palette.Ink);
-        DrawCircle(p + new Vector2(4f, -36f), 2.2f, Palette.Ink);
+        Corner(-1f, -1f);
+        Corner(1f, -1f);
+        Corner(-1f, 1f);
+        Corner(1f, 1f);
     }
 
-    private void DrawTopRibbon(Vector2 size)
+    private void DrawRegionPlaques(Vector2 size, Vector2 px)
+    {
+        DrawPlaque(new Vector2(size.X * 0.175f, size.Y * 0.815f), "1 · MARAIS DE LA LITIÈRE", new Color("dff7c6"), 328f, px.X);
+        DrawPlaque(new Vector2(size.X * 0.405f, size.Y * 0.478f), "ESCALE · PLAGE", new Color("e8fffb"), 220f, px.X);
+        DrawPlaque(new Vector2(size.X * 0.595f, size.Y * 0.835f), "2 · L'ENFER DU VOLCAN", new Color("ffe4a8"), 312f, px.X);
+        DrawPlaque(new Vector2(size.X * 0.845f, size.Y * 0.718f), "3 · BIENTÔT…", new Color("ded8ec"), 200f, px.X);
+    }
+
+    private void DrawPlaque(Vector2 center, string text, Color fill, float width, float border)
+    {
+        var r = new Rect2(center.X - width * 0.5f, center.Y - 19f, width, 36f);
+        DrawRect(new Rect2(r.Position + new Vector2(border, border), r.Size), new Color("0f2230") with { A = 0.52f });
+        DrawRetroBox(r, new Color("221c19") with { A = 0.94f }, fill with { A = 0.65f }, border);
+        Toon.Text(this, new Vector2(center.X, center.Y + 6f), text, 19, fill, 3, HorizontalAlignment.Center, width - 14f);
+    }
+
+    private void DrawHeroMarker(Vector2 px, WorldMapPixelSprites sprites)
+    {
+        bool moving = _heroTravelT < 1f;
+        float hop = moving
+            ? MathF.Abs(MathF.Sin(_heroTravelT * MathF.PI * 2f)) * 24f
+            : MathF.Abs(MathF.Sin(_time * 4.8f)) * 6f;
+        float shake = _shakeTimer > 0f ? MathF.Round(MathF.Sin(_time * 55f) * 2f) * px.X : 0f;
+
+        // Crisp dark pixel contact shadow beneath Eddy.
+        var sp = Snap(_heroPos + new Vector2(shake, -1f * px.Y), px);
+        DrawRect(new Rect2(sp + new Vector2(-5f * px.X, -px.Y), new Vector2(10f * px.X, 2f * px.Y)), new Color("1c1614") with { A = 0.45f });
+
+        int frame = moving
+            ? ((int)(_heroTravelT * 8f) & 1)
+            : ((int)(_time * 3.5f) & 1);
+        var eddyCenter = _heroPos + new Vector2(shake, -10f * px.Y - hop);
+        BlitSprite(sprites.EddyFrames[frame], eddyCenter, px, 1.0f);
+    }
+
+    private void DrawTopRibbon(Vector2 size, Vector2 px, WorldMapPixelSprites sprites)
     {
         var cx = size.X / 2f;
-        Toon.Rect(this, new Rect2(cx - 470f, 18f, 940f, 64f), new Color("f0e2c4"), 3.6f);
-        Toon.Text(this, new Vector2(cx, 62f), "SÉLECTION DU MONDE — CARTE DES DANGERS", 34, Palette.Ink, 0, HorizontalAlignment.Center, 900f);
+        var b = MathF.Max(3f, px.X);
 
-        Toon.Rect(this, new Rect2(cx - 400f, 88f, 800f, 44f), new Color("292320") with { A = 0.88f }, 2.6f);
-        string stats =
-            $"TACOS : {_progress.TotalTacocatsCollected:00}/{_progress.TotalTacocatsAll:00}   ·   " +
-            $"DEFUSE : {_progress.TotalDefused:00}/{_progress.TotalBombCatsAll:00}   ·   " +
-            $"CHATONS : {_progress.TotalKittensCollected:00}/{_progress.TotalKittensAll:00}";
-        Toon.Text(this, new Vector2(cx, 118f), stats, 22, Palette.Gold, 4, HorizontalAlignment.Center, 780f);
+        // Retro SNES title plaque.
+        var ribbon = new Rect2(cx - 472f, 16f, 944f, 64f);
+        DrawRect(new Rect2(ribbon.Position + new Vector2(b, b), ribbon.Size), new Color("0d2238") with { A = 0.55f });
+        DrawRetroBox(ribbon, new Color("f4e7c8"), new Color("c99636"), b);
+        Toon.Text(this, new Vector2(cx, 60f), "SÉLECTION DU MONDE — CARTE DES DANGERS", 34, Palette.Ink, 0, HorizontalAlignment.Center, 900f);
+
+        // Retro counter bar with crisp pixel icons.
+        var statsRect = new Rect2(cx - 418f, 86f, 836f, 44f);
+        DrawRect(new Rect2(statsRect.Position + new Vector2(b, b), statsRect.Size), new Color("0d2238") with { A = 0.45f });
+        DrawRetroBox(statsRect, new Color("221c19") with { A = 0.94f }, Palette.Gold, b * 0.75f);
+
+        float cy = statsRect.Position.Y + 22f;
+        float startX = cx - 355f;
+        BlitSprite(sprites.IconTaco, new Vector2(startX, cy), px * 0.8f);
+        Toon.Text(this, new Vector2(startX + 26f, cy + 8f), $"TACOS : {_progress.TotalTacocatsCollected:00}/{_progress.TotalTacocatsAll:00}", 21, Palette.Gold, 4, HorizontalAlignment.Left, 220f);
+
+        float midX = cx - 102f;
+        BlitSprite(sprites.IconDefuse, new Vector2(midX, cy), px * 0.8f);
+        Toon.Text(this, new Vector2(midX + 26f, cy + 8f), $"DEFUSE : {_progress.TotalDefused:00}/{_progress.TotalBombCatsAll:00}", 21, Palette.Gold, 4, HorizontalAlignment.Left, 220f);
+
+        float rightX = cx + 150f;
+        BlitSprite(sprites.IconKitten, new Vector2(rightX, cy), px * 0.8f);
+        Toon.Text(this, new Vector2(rightX + 26f, cy + 8f), $"CHATONS : {_progress.TotalKittensCollected:00}/{_progress.TotalKittensAll:00}", 21, Palette.Gold, 4, HorizontalAlignment.Left, 240f);
     }
 
-    private void DrawBottomCard(Vector2 size)
+    private void DrawBottomCard(Vector2 size, Vector2 px)
     {
         var n = _nav.SelectedNode;
         bool unlocked = _progress.IsUnlocked(n.Id);
         var rec = _progress.GetRecord(n.Id);
-        var r = new Rect2(size.X / 2f - 460f, size.Y - 150f, 920f, 126f);
-        Toon.Rect(this, r, new Color("221c19") with { A = 0.90f }, 3.2f);
-        DrawRect(r.Grow(-6f), Palette.Gold with { A = 0.7f }, false, 2f);
+        var b = MathF.Max(3f, px.X);
+        var r = new Rect2(size.X / 2f - 460f, size.Y - 144f, 920f, 122f);
+
+        DrawRect(new Rect2(r.Position + new Vector2(b, b), r.Size), new Color("0d2238") with { A = 0.55f });
+        DrawRetroBox(r, new Color("221c19") with { A = 0.94f }, n.HasBoss ? Palette.LavaSurface : Palette.Gold, b);
 
         string badge = n.HasBoss ? "  [BOSS]" : "";
         string status = !n.IsPlayable ? "BIENTÔT DISPONIBLE"
@@ -330,8 +422,23 @@ public partial class WorldMapNode : Control
             : rec.Completed ? $"COMPLÉTÉ  ·  Score : {rec.BestScore:000000}  ·  Temps : {rec.BestTime:0.0} s"
             : "PRÊT À JOUER !";
 
-        Toon.Text(this, new Vector2(size.X / 2f, r.Position.Y + 42f), $"{n.Id} — {n.Name}{badge}", 32, n.HasBoss ? Palette.LavaCore : Palette.Gold, 5, HorizontalAlignment.Center, 880f);
-        Toon.Text(this, new Vector2(size.X / 2f, r.Position.Y + 78f), status, 22, unlocked ? Palette.White : Palette.Smoke, 3, HorizontalAlignment.Center, 880f);
-        Toon.Text(this, new Vector2(size.X / 2f, r.Position.Y + 110f), "← / → : choisir   ·   A / Espace : jouer   ·   Select + Start (ou Q) : quitter", 20, Palette.Metal, 0, HorizontalAlignment.Center, 880f);
+        Toon.Text(this, new Vector2(size.X / 2f, r.Position.Y + 41f), $"{n.Id} — {n.Name}{badge}", 32, n.HasBoss ? Palette.LavaCore : Palette.Gold, 5, HorizontalAlignment.Center, 880f);
+        Toon.Text(this, new Vector2(size.X / 2f, r.Position.Y + 76f), status, 22, unlocked ? Palette.White : Palette.Smoke, 3, HorizontalAlignment.Center, 880f);
+        Toon.Text(this, new Vector2(size.X / 2f, r.Position.Y + 107f), "← / → : choisir   ·   A / Espace : jouer   ·   Select + Start (ou Q) : quitter", 20, Palette.Metal, 0, HorizontalAlignment.Center, 880f);
+    }
+
+    /// <summary>Draws a crisp SNES-style box with outer black border, inner colored trim, and notched corners.</summary>
+    private void DrawRetroBox(Rect2 r, Color fill, Color trim, float border)
+    {
+        var ink = new Color("1c1614");
+        float b = MathF.Max(2f, border);
+        // Outer ink frame with 1-step pixel-notched corners.
+        DrawRect(new Rect2(r.Position.X + b, r.Position.Y, r.Size.X - b * 2f, r.Size.Y), ink);
+        DrawRect(new Rect2(r.Position.X, r.Position.Y + b, r.Size.X, r.Size.Y - b * 2f), ink);
+        // Inner trim.
+        var inner = r.Grow(-b);
+        DrawRect(inner, trim);
+        // Panel fill.
+        DrawRect(inner.Grow(-b * 0.75f), fill);
     }
 }

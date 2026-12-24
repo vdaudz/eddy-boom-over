@@ -33,7 +33,11 @@ public partial class GameApp : Node
         bool unlockAll = args.Contains("--unlock-all");
         Progress = LoadProgress(unlockAll);
 
-        if (ShouldLaunchDirect(args, out var directLevel))
+        if (args.Any(a => a.StartsWith("--mapshot=")))
+        {
+            ShowMap();
+        }
+        else if (ShouldLaunchDirect(args, out var directLevel))
         {
             LaunchLevel(directLevel);
         }
@@ -70,7 +74,9 @@ public partial class GameApp : Node
     public void ShowMap()
     {
         GetTree().Paused = false;
-        SwapScene(new WorldMapNode(Progress, LaunchLevel, _lastLevelId));
+        var args = OS.GetCmdlineUserArgs();
+        var mapSelect = args.FirstOrDefault(a => a.StartsWith("--mapselect="))?.Split('=', 2)[1];
+        SwapScene(new WorldMapNode(Progress, LaunchLevel, string.IsNullOrEmpty(mapSelect) ? _lastLevelId : mapSelect));
     }
 
     public void LaunchLevel(string levelId)
