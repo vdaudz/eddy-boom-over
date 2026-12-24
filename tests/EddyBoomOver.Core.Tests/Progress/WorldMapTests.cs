@@ -237,4 +237,49 @@ public class WorldMapTests
         Assert.True(System.Numerics.Vector2.Distance(p1, EddyBoomOver.Core.World.WorldMapLayout.EvalHeroPosition(0, 2, 0.5f, size)) < 0.01f);
         Assert.True(System.Numerics.Vector2.Distance(p2, EddyBoomOver.Core.World.WorldMapLayout.EvalHeroPosition(0, 2, 1f, size)) < 0.01f);
     }
+
+    [Fact]
+    public void WM12_PixelBuffer_rasterizes_island_masks_and_sprites_deterministically()
+    {
+        const int w = 480, h = 270;
+        var size = new System.Numerics.Vector2(w, h);
+        var buf = new EddyBoomOver.Core.World.PixelBuffer(w, h);
+        var mask = new bool[w * h];
+        var swampPoly = EddyBoomOver.Core.World.WorldMapLayout.SampleIsland(EddyBoomOver.Core.World.MapIslandId.Swamp, size, 48);
+        buf.FillPolygonMask(swampPoly, mask);
+
+        var node = LevelCatalog.FindNode("1-1")!.Value;
+        int nx = (int)(node.MapNormPos.X * w);
+        int ny = (int)(node.MapNormPos.Y * h);
+        Assert.True(mask[ny * w + nx], "Rasterized swamp mask must contain node 1-1");
+        Assert.False(mask[0], "Top-left ocean corner must stay outside swamp mask");
+
+        var pal = new Dictionary<char, EddyBoomOver.Core.World.Rgba32>
+        {
+            ['R'] = EddyBoomOver.Core.World.Rgba32.FromHex("ff0000"),
+        };
+        ReadOnlySpan<string> pattern =
+        [
+            "...",
+            ".R.",
+            "...",
+        ];
+        var ink = EddyBoomOver.Core.World.Rgba32.FromHex("1c1614");
+
+        var s1 = new EddyBoomOver.Core.World.PixelBuffer(5, 5);
+        s1.DrawSpritePattern(1, 1, pattern, pal);
+        s1.ApplyOutline(ink);
+
+        var s2 = new EddyBoomOver.Core.World.PixelBuffer(5, 5);
+        s2.DrawSpritePattern(1, 1, pattern, pal);
+        s2.ApplyOutline(ink);
+
+        Assert.Equal(s1.Bytes, s2.Bytes);
+        Assert.Equal(pal['R'], s1.GetPixel(2, 2));
+        Assert.Equal(ink, s1.GetPixel(1, 2));
+        Assert.Equal(ink, s1.GetPixel(3, 2));
+        Assert.Equal(ink, s1.GetPixel(2, 1));
+        Assert.Equal(ink, s1.GetPixel(2, 3));
+        Assert.Equal(0, s1.GetPixel(1, 1).A); // 4-neighborhood outline leaves diagonal transparent
+    }
 }

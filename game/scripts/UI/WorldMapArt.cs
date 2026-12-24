@@ -1,757 +1,1136 @@
 using EddyBoomOver.Core.World;
-using EddyBoomOver.Game.Render;
-using EddyBoomOver.Game.World;
 using Godot;
 using NVec = System.Numerics.Vector2;
 
 namespace EddyBoomOver.Game.UI;
 
+/// <summary>Pre-baked 16-bit pixel-art sprites for the animated world map layer.</summary>
+public sealed record WorldMapPixelSprites(
+    ImageTexture[] EddyFrames,
+    ImageTexture[] BossCatFrames,
+    ImageTexture PadGold,
+    ImageTexture PadRed,
+    ImageTexture PadLocked,
+    ImageTexture PadMystery,
+    ImageTexture[] FlagGold,
+    ImageTexture[] FlagRed,
+    ImageTexture Padlock,
+    ImageTexture Cloud,
+    ImageTexture IconTaco,
+    ImageTexture IconDefuse,
+    ImageTexture IconKitten);
+
 /// <summary>
-/// Static tabletop illustration for the flattened Super Mario-style world map (spec 012, Revision 2).
-/// Drawn once into an offscreen <see cref="SubViewport"/> by <see cref="WorldMapNode"/> so the live screen
-/// pays a single textured quad draw call for the whole background.
+/// 16-bit retro pixel-art world map generator (spec 012, Revision 3).
+/// Rasterizes at virtual 480×270 (4× integer scale on 1920×1080) with Nearest filtering,
+/// extruded pixel cliffs, tiled SNES-style ocean, and solid continuous paths (no dots).
 /// </summary>
 public static class WorldMapArt
 {
-    private readonly record struct PlateauStyle(
-        float CliffHeight,
-        Color ShallowWater,
-        Color Foam,
-        Color CliffBase,
-        Color CliffDark,
-        Color CliffLight,
-        Color TopFill,
-        Color TopInner,
-        Color LipColor,
-        bool HasWaterHalo,
-        bool DrawMagmaVeins = false);
+    public const int VirtualWidth = 480;
+    public const int VirtualHeight = 270;
 
-    private static readonly Color OceanTop = new("257ec0");
-    private static readonly Color OceanMid = new("2fa2d4");
-    private static readonly Color OceanBottom = new("1a5a8c");
-    private static readonly Color RoadCream = new("f1e2bd");
-    private static readonly Color RoadShade = new("cbb88d");
+    private static readonly Rgba32 Ink = Rgba32.FromHex("1c1614");
+    private static readonly Rgba32 White = Rgba32.FromHex("fffdf5");
+    private static readonly Rgba32 Foam = Rgba32.FromHex("e8fffc");
 
-    public static void DrawStaticMap(CanvasItem c, Vector2 size)
+    private readonly record struct PixelIslandStyle(
+        int CliffHeight,
+        Rgba32 TopBase,
+        Rgba32 TopLight,
+        Rgba32 TopDark,
+        Rgba32 Lip,
+        Rgba32 CliffLight,
+        Rgba32 CliffMid,
+        Rgba32 CliffDark,
+        bool HasMagmaVeins = false,
+        bool SandGrain = false);
+
+    public static ImageTexture BuildStaticMapTexture(bool beachUnlocked, bool hellUnlocked)
     {
-        var nSize = new NVec(size.X, size.Y);
+        var buf = new PixelBuffer(VirtualWidth, VirtualHeight);
+        var size = new NVec(VirtualWidth, VirtualHeight);
 
-        DrawOceanBase(c, size);
-        DrawDistantIslets(c, size);
-        DrawCompassRose(c, size);
+        DrawTiledOcean(buf);
+        DrawCompassRosePixel(buf, 24, 238);
 
-        // Pre-sample island contours once.
-        var swampPts = ToGodot(WorldMapLayout.SampleIsland(MapIslandId.Swamp, nSize, 56));
-        var swampUpPts = ToGodot(WorldMapLayout.SampleIsland(MapIslandId.SwampUpper, nSize, 40));
-        var beachPts = ToGodot(WorldMapLayout.SampleIsland(MapIslandId.Beach, nSize, 48));
-        var volcanoPts = ToGodot(WorldMapLayout.SampleIsland(MapIslandId.Volcano, nSize, 52));
-        var calderaPts = ToGodot(WorldMapLayout.SampleIsland(MapIslandId.VolcanoCaldera, nSize, 44));
-        var mysteryPts = ToGodot(WorldMapLayout.SampleIsland(MapIslandId.Mystery, nSize, 44));
+        var swampMask = RasterMask(buf, MapIslandId.Swamp, size);
+        var swampUpMask = RasterMask(buf, MapIslandId.SwampUpper, size);
+        var beachMask = RasterMask(buf, MapIslandId.Beach, size);
+        var volcanoMask = RasterMask(buf, MapIslandId.Volcano, size);
+        var calderaMask = RasterMask(buf, MapIslandId.VolcanoCaldera, size);
+        var mysteryMask = RasterMask(buf, MapIslandId.Mystery, size);
 
-        // 1. Water halos & coast foam (underneath all cliffs and bridges).
-        DrawWaterHalo(c, beachPts, 74f, 44f, new Vector2(0f, 18f), new Color("4cd4e0") with { A = 0.58f }, new Color("d9fffb") with { A = 0.85f });
-        DrawWaterHalo(c, swampPts, 52f, 34f, new Vector2(0f, 38f), new Color("2f9ea8") with { A = 0.42f }, new Color("d6f4f0") with { A = 0.72f });
-        DrawWaterHalo(c, volcanoPts, 58f, 38f, new Vector2(0f, 42f), new Color("275b78") with { A = 0.46f }, new Color("b8dde4") with { A = 0.52f });
-        DrawWaterHalo(c, mysteryPts, 50f, 34f, new Vector2(0f, 44f), new Color("2d618a") with { A = 0.40f }, new Color("c2dce8") with { A = 0.50f });
+        // Coastal shallow water halos & crisp foam shoreline beneath sea-level islands.
+        DrawCoastHalo(buf, beachMask, 6, 13, 6, Rgba32.FromHex("45d1e3"), Rgba32.FromHex("d8fffb"));
+        DrawCoastHalo(buf, swampMask, 12, 9, 5, Rgba32.FromHex("339eb8"), Rgba32.FromHex("cfeee8"));
+        DrawCoastHalo(buf, volcanoMask, 13, 10, 5, Rgba32.FromHex("265f82"), Rgba32.FromHex("b6dbe2"));
+        DrawCoastHalo(buf, mysteryMask, 14, 9, 5, Rgba32.FromHex("2b638a"), Rgba32.FromHex("c0dce8"));
 
-        // Warm reflected magma sheen on the water off the south-east coast of the volcano.
-        Toon.Glow(c, new Vector2(size.X * 0.65f, size.Y * 0.77f), 190f, new Color("ff6e24") with { A = 0.16f });
-
-        // 2. Back-to-front main plateaus (Beach -> Mystery -> Swamp -> Volcano).
-        DrawBeachIsland(c, size, beachPts);
-        DrawMysteryIsland(c, size, mysteryPts);
-        DrawSwampIsland(c, size, swampPts, swampUpPts);
-        DrawVolcanoIsland(c, size, volcanoPts, calderaPts);
-
-        // 3. Static land roads and sea bridges linking the 4 worlds.
-        DrawStaticRoutes(c, size, swampPts, beachPts, volcanoPts, mysteryPts);
-
-        // 4. Region banners cleanly placed beneath each island's southern cliff edge.
-        DrawRegionPlaque(c, new Vector2(size.X * 0.175f, size.Y * 0.818f), "1 · MARAIS DE LA LITIÈRE", new Color("dff7c6"), 320f);
-        DrawRegionPlaque(c, new Vector2(size.X * 0.405f, size.Y * 0.482f), "ESCALE · PLAGE", new Color("e8fffb"), 215f);
-        DrawRegionPlaque(c, new Vector2(size.X * 0.595f, size.Y * 0.835f), "2 · L'ENFER DU VOLCAN", new Color("ffe4a8"), 305f);
-        DrawRegionPlaque(c, new Vector2(size.X * 0.845f, size.Y * 0.718f), "3 · BIENTÔT…", new Color("d6d0e6"), 195f);
-    }
-
-    private static void DrawOceanBase(CanvasItem c, Vector2 size)
-    {
-        float w = size.X, h = size.Y;
-        Toon.GradientRect(c, new Rect2(0f, 0f, w, h * 0.48f), OceanTop, OceanMid);
-        Toon.GradientRect(c, new Rect2(0f, h * 0.48f, w, h * 0.52f), OceanMid, OceanBottom);
-
-        // Broad sunlit turquoise pools for depth and a cheerful Nintendo palette.
-        Toon.Glow(c, new Vector2(w * 0.41f, h * 0.34f), w * 0.24f, new Color("5ae0ea") with { A = 0.28f });
-        Toon.Glow(c, new Vector2(w * 0.24f, h * 0.52f), w * 0.19f, new Color("3fc1d9") with { A = 0.18f });
-        Toon.Glow(c, new Vector2(w * 0.72f, h * 0.22f), w * 0.16f, new Color("66c9eb") with { A = 0.12f });
-
-        // Subtle curved map contour lines across the open sea.
-        Color band = new Color("d7f6ff") with { A = 0.08f };
-        Span<Vector2> wave = stackalloc Vector2[17];
-        for (int i = 0; i < 6; i++)
+        // Warm subtle magma sheen on the sea off the south-east coast of the volcano.
+        for (int y = 188; y < 232; y++)
         {
-            float y = h * (0.16f + i * 0.13f);
-            for (int k = 0; k < wave.Length; k++)
+            for (int x = 280; x < 350; x++)
             {
-                float x = w * k / (wave.Length - 1);
-                wave[k] = new Vector2(x, y + MathF.Sin(k * 0.9f + i * 1.4f) * 9f);
+                int dx = x - 314, dy = y - 208;
+                if (dx * dx + dy * dy * 2 < 900 && ((x + y) & 1) == 0)
+                    buf.SetPixel(x, y, Rgba32.FromHex("ff7828", 55));
             }
-
-            c.SpanPolyline(wave, band, 3f, true);
         }
 
-        // Static subtle wave crests (animated glints are overlaid in WorldMapNode).
-        var crest = new Color("e8fbff") with { A = 0.22f };
-        for (int i = 0; i < 36; i++)
+        // Distant pixel mini-islets (clear of the compass rose).
+        DrawMiniPixelIslet(buf, 23, 56, 11, 6, 5, Rgba32.FromHex("56be36"), Rgba32.FromHex("b46e38"), isGreen: true);
+        DrawMiniPixelIslet(buf, 175, 195, 10, 5, 4, Rgba32.FromHex("56be36"), Rgba32.FromHex("b46e38"), isGreen: true);
+        DrawMiniPixelIslet(buf, 452, 54, 11, 5, 5, Rgba32.FromHex("585275"), Rgba32.FromHex("342f4c"), isGreen: false);
+        DrawMiniPixelIslet(buf, 446, 224, 13, 6, 6, Rgba32.FromHex("5c322e"), Rgba32.FromHex("351d1e"), isGreen: false);
+
+        // Main islands back-to-front.
+        DrawBeachIsland(buf, beachMask);
+        DrawMysteryIsland(buf, mysteryMask);
+        DrawSwampIsland(buf, swampMask, swampUpMask);
+        DrawVolcanoIsland(buf, volcanoMask, calderaMask);
+
+        // Continuous roads & wooden/stone bridges (ZERO dots/dashes!).
+        DrawContinuousRoutes(buf, size, swampMask, beachMask, volcanoMask, mysteryMask, beachUnlocked, hellUnlocked);
+
+        return ToTexture(buf);
+    }
+
+    // ================================================================= Ocean
+
+    private static void DrawTiledOcean(PixelBuffer buf)
+    {
+        var deep = Rgba32.FromHex("2464b2");
+        var mid = Rgba32.FromHex("2d7ad4");
+        var light = Rgba32.FromHex("4296ed");
+        var lagMid = Rgba32.FromHex("32b4d6");
+        var lagLight = Rgba32.FromHex("50d0eb");
+
+        for (int y = 0; y < VirtualHeight; y++)
         {
-            float x = 60f + Toon.Hash(i, 41) * (w - 120f);
-            float y = 130f + Toon.Hash(i, 42) * (h - 240f);
-            float lw = 22f + Toon.Hash(i, 43) * 28f;
-            Span<Vector2> pts =
-            [
-                new(x - lw * 0.5f, y),
-                new(x - lw * 0.16f, y - 5f),
-                new(x + lw * 0.16f, y + 3f),
-                new(x + lw * 0.5f, y - 2f),
-            ];
-            c.SpanPolyline(pts, crest, 2.5f, true);
+            for (int x = 0; x < VirtualWidth; x++)
+            {
+                // Distance from beach lagoon center (194, 92) and volcano dark sea zone (310, 170).
+                float lx = (x - 194f) / 112f;
+                float ly = (y - 90f) / 68f;
+                float lDist = lx * lx + ly * ly;
+
+                float dither = (((x >> 1) + (y >> 1)) & 1) == 0 ? 0.14f : -0.14f;
+                bool inLagoon = lDist + dither < 1.0f;
+                float mx = (x - 406f) / 96f;
+                float my = (y - 134f) / 92f;
+                float mDist = mx * mx + my * my;
+                bool deepZone = y > 214 + (int)(MathF.Sin(x * 0.05f) * 8f) + (int)(dither * 10f) || (mDist + dither * 0.85f < 1.0f);
+
+                // Classic 16×16 SNES water tile wave pattern.
+                int tx = x & 15;
+                int ty = y & 15;
+                bool crest = (ty == 3 && tx >= 2 && tx <= 6) || (ty == 11 && tx >= 10 && tx <= 14);
+                bool trough = (ty == 4 && tx >= 3 && tx <= 6) || (ty == 12 && tx >= 11 && tx <= 14);
+
+                Rgba32 col;
+                if (inLagoon)
+                    col = crest ? lagLight : trough ? mid : lagMid;
+                else if (deepZone)
+                    col = crest ? mid : trough ? deep.Darken(0.18f) : deep;
+                else
+                    col = crest ? light : trough ? deep : mid;
+
+                buf.SetPixel(x, y, col);
+            }
         }
     }
 
-    private static void DrawDistantIslets(CanvasItem c, Vector2 size)
+    private static void DrawCompassRosePixel(PixelBuffer buf, int cx, int cy)
     {
-        float w = size.X, h = size.Y;
-        DrawMiniIslet(c, new Vector2(w * 0.048f, h * 0.21f), new Vector2(48f, 23f), 19f, new Color("65a843"), new Color("96673d"), 1);
-        DrawMiniIslet(c, new Vector2(w * 0.365f, h * 0.72f), new Vector2(40f, 19f), 17f, new Color("5fa845"), new Color("96673d"), 2);
-        DrawMiniIslet(c, new Vector2(w * 0.942f, h * 0.20f), new Vector2(46f, 21f), 17f, new Color("5a5572"), new Color("39354d"), 3);
-        DrawMiniIslet(c, new Vector2(w * 0.930f, h * 0.83f), new Vector2(56f, 25f), 21f, new Color("5c322f"), new Color("361e1f"), 4);
-    }
-
-    private static void DrawMiniIslet(CanvasItem c, Vector2 center, Vector2 radii, float cliffH, Color top, Color cliff, int seed)
-    {
-        Span<Vector2> pts = stackalloc Vector2[20];
-        for (int i = 0; i < pts.Length; i++)
+        var c = Rgba32.FromHex("dff6ff", 95);
+        var d = Rgba32.FromHex("dff6ff", 55);
+        for (int i = 0; i < 32; i++)
         {
-            float a = Mathf.Tau * i / pts.Length;
-            float r = 0.88f + 0.16f * MathF.Sin(a * 3f + seed * 1.9f);
-            pts[i] = center + new Vector2(Mathf.Cos(a) * radii.X * r, Mathf.Sin(a) * radii.Y * r);
+            float a = MathF.Tau * i / 32f;
+            buf.SetPixel(cx + (int)MathF.Round(MathF.Cos(a) * 10f), cy + (int)MathF.Round(MathF.Sin(a) * 10f), d);
         }
 
-        DrawWaterHalo(c, pts, 24f, 14f, new Vector2(0f, cliffH * 0.7f), new Color("4ecbe0") with { A = 0.35f }, new Color("e2fffb") with { A = 0.62f });
-        DrawPlateauGeometry(c, pts, new PlateauStyle(
-            cliffH,
-            Colors.Transparent,
-            Colors.Transparent,
-            cliff,
-            cliff.Darkened(0.3f),
-            cliff.Lightened(0.18f),
-            top,
-            top.Lightened(0.12f),
-            top.Lightened(0.22f),
-            false));
+        buf.DrawLine(cx, cy - 9, cx, cy + 9, c);
+        buf.DrawLine(cx - 9, cy, cx + 9, cy, c);
+        buf.FillRect(cx - 1, cy - 1, 3, 3, c);
+        // Little pixel "N" above the north tip.
+        buf.DrawLine(cx - 1, cy - 15, cx - 1, cy - 12, c);
+        buf.DrawLine(cx + 1, cy - 15, cx + 1, cy - 12, c);
+        buf.SetPixel(cx, cy - 14, c);
+    }
 
-        if (seed <= 2)
+    private static void DrawMiniPixelIslet(PixelBuffer buf, int cx, int cy, int rx, int ry, int cliffH, Rgba32 top, Rgba32 cliff, bool isGreen)
+    {
+        var mask = new bool[VirtualWidth * VirtualHeight];
+        for (int dy = -ry; dy <= ry; dy++)
+            for (int dx = -rx; dx <= rx; dx++)
+                if (dx * dx / (float)(rx * rx) + dy * dy / (float)(ry * ry) <= 1f)
+                    mask[(cy + dy) * VirtualWidth + (cx + dx)] = true;
+
+        DrawCoastHalo(buf, mask, cliffH, 5, 3, Rgba32.FromHex("42c9e0"), Foam);
+        DrawPixelIsland(buf, mask, new PixelIslandStyle(
+            cliffH, top, top.Lighten(0.22f), top.Darken(0.22f), top.Lighten(0.30f),
+            cliff.Lighten(0.18f), cliff, cliff.Darken(0.28f)));
+
+        if (isGreen)
         {
-            DrawRoundTree(c, center + new Vector2(-6f, -6f), 14f, seed + 10);
-            DrawRoundTree(c, center + new Vector2(12f, -2f), 11f, seed + 20);
+            DrawPixelTree(buf, cx - 6, cy - 8);
+            DrawPixelTree(buf, cx + 1, cy - 6);
         }
         else
         {
-            DrawObsidianRock(c, center + new Vector2(-10f, -2f), 0.72f);
-            DrawObsidianRock(c, center + new Vector2(12f, 2f), 0.56f);
+            DrawPixelRock(buf, cx - 4, cy - 3);
+            DrawPixelRock(buf, cx + 2, cy - 1);
         }
     }
 
-    private static void DrawCompassRose(CanvasItem c, Vector2 size)
-    {
-        var p = new Vector2(96f, size.Y - 122f);
-        var faint = new Color("eef9ff") with { A = 0.32f };
-        var fill = new Color("eef9ff") with { A = 0.18f };
-        c.DrawArc(p, 40f, 0f, Mathf.Tau, 32, faint, 2.2f, true);
-        c.DrawArc(p, 33f, 0f, Mathf.Tau, 28, faint with { A = 0.18f }, 1.4f, true);
-        for (int i = 0; i < 4; i++)
-        {
-            float a = i * Mathf.Pi * 0.5f - Mathf.Pi * 0.5f;
-            var dir = Vector2.FromAngle(a);
-            var perp = new Vector2(-dir.Y, dir.X);
-            c.SpanColoredPolygon([p + dir * 38f, p + perp * 7f, p], faint);
-            c.SpanColoredPolygon([p + dir * 38f, p - perp * 7f, p], fill);
-        }
+    // ================================================================= Island rasterizer
 
-        Toon.Text(c, p + new Vector2(0f, -46f), "N", 16, faint with { A = 0.55f }, 2, HorizontalAlignment.Center, 36f);
-        Toon.Text(c, p + new Vector2(0f, 58f), "S", 14, faint with { A = 0.42f }, 0, HorizontalAlignment.Center, 36f);
-        Toon.Text(c, p + new Vector2(-50f, 5f), "O", 14, faint with { A = 0.42f }, 0, HorizontalAlignment.Center, 36f);
-        Toon.Text(c, p + new Vector2(50f, 5f), "E", 14, faint with { A = 0.42f }, 0, HorizontalAlignment.Center, 36f);
+    private static bool[] RasterMask(PixelBuffer buf, MapIslandId id, NVec size)
+    {
+        var mask = new bool[VirtualWidth * VirtualHeight];
+        var poly = WorldMapLayout.SampleIsland(id, size, 52);
+        buf.FillPolygonMask(poly, mask);
+        return mask;
     }
 
-    private static void DrawWaterHalo(CanvasItem c, ReadOnlySpan<Vector2> contour, float padX, float padY, Vector2 offset, Color shallow, Color foam)
+    private static void DrawCoastHalo(PixelBuffer buf, bool[] mask, int cliffH, int shallowR, int foamR, Rgba32 shallow, Rgba32 foam)
     {
-        var nContour = Toon.AsNum(contour);
-        Span<NVec> outer = stackalloc NVec[contour.Length];
-        Span<NVec> inner = stackalloc NVec[contour.Length];
-        WorldMapLayout.ExpandRadial(nContour, padX, padY, new NVec(offset.X, offset.Y), outer);
-        WorldMapLayout.ExpandRadial(nContour, padX * 0.34f, padY * 0.36f, new NVec(offset.X * 0.86f, offset.Y * 0.86f), inner);
-
-        c.SpanColoredPolygon(Toon.AsGodot(outer), shallow);
-        c.SpanColoredPolygon(Toon.AsGodot(inner), foam);
-    }
-
-    private static void DrawPlateauGeometry(CanvasItem c, ReadOnlySpan<Vector2> contour, PlateauStyle style)
-    {
-        // Soft shadow cast downward beneath the cliff base.
-        var nContour = Toon.AsNum(contour);
-        Span<NVec> shadowPts = stackalloc NVec[contour.Length];
-        WorldMapLayout.ExpandRadial(nContour, 6f, 4f, new NVec(0f, style.CliffHeight + 8f), shadowPts);
-        c.SpanColoredPolygon(Toon.AsGodot(shadowPts), new Color("0f2738") with { A = 0.28f });
-
-        // Convex south-facing cliff facets sorted back-to-front.
-        var facets = WorldMapLayout.BuildCliffFacets(nContour, style.CliffHeight);
-        for (int i = 0; i < facets.Count; i++)
+        int w = VirtualWidth, h = VirtualHeight;
+        // Shallow halo with checkered dither edge.
+        for (int y = 0; y < h; y++)
         {
-            var f = facets[i];
-            var ta = new Vector2(f.TopA.X, f.TopA.Y);
-            var tb = new Vector2(f.TopB.X, f.TopB.Y);
-            var bb = new Vector2(f.BottomB.X, f.BottomB.Y);
-            var ba = new Vector2(f.BottomA.X, f.BottomA.Y);
-
-            Color col = f.LightBias >= 0f
-                ? style.CliffBase.Lerp(style.CliffLight, f.LightBias * 0.65f)
-                : style.CliffBase.Lerp(style.CliffDark, -f.LightBias * 0.72f);
-
-            c.SpanColoredPolygon([ta, tb, bb, ba], col);
-
-            // Darker contact band along the waterline.
-            var midA = ta.Lerp(ba, 0.74f);
-            var midB = tb.Lerp(bb, 0.74f);
-            c.SpanColoredPolygon([midA, midB, bb, ba], col.Darkened(0.28f));
-
-            // Occasional vertical cliff strata / cracks.
-            if (i % 2 == 0)
+            for (int x = 0; x < w; x++)
             {
-                var sTop = ta.Lerp(tb, 0.45f) + new Vector2(0f, 5f);
-                var sBot = ba.Lerp(bb, 0.45f) + new Vector2(0f, -6f);
-                c.DrawLine(sTop, sBot, col.Darkened(0.36f) with { A = 0.72f }, 2.0f, true);
-            }
+                if (!mask[y * w + x]) continue;
+                int by = Math.Min(h - 1, y + cliffH);
+                if (y + 1 < h && mask[(y + 1) * w + x] && y % 2 == 0) continue;
 
-            if (style.DrawMagmaVeins && i % 4 == 1)
-            {
-                var m0 = ta.Lerp(tb, 0.55f) + new Vector2(0f, 8f);
-                var m1 = ta.Lerp(bb, 0.52f);
-                var m2 = ba.Lerp(bb, 0.62f) + new Vector2(0f, -4f);
-                c.SpanPolyline([m0, m1, m2], Palette.LavaSurface with { A = 0.75f }, 2.6f, true);
+                for (int dy = -shallowR / 2; dy <= shallowR / 2 + 2; dy++)
+                {
+                    int py = by + dy;
+                    if ((uint)py >= (uint)h) continue;
+                    for (int dx = -shallowR; dx <= shallowR; dx++)
+                    {
+                        int px = x + dx;
+                        if ((uint)px >= (uint)w) continue;
+                        float d = (dx * dx) / (float)(shallowR * shallowR) + (dy * dy) / (float)((shallowR * 0.6f) * (shallowR * 0.6f));
+                        if (d <= 0.72f || (d <= 1.0f && ((px + py) & 1) == 0))
+                            buf.SetPixel(px, py, shallow);
+                    }
+                }
             }
-
-            // Crisp bottom shoreline ink border.
-            c.DrawLine(ba, bb, Palette.Ink, 3.0f, true);
         }
 
-        // Flat tabletop surface.
-        c.SpanColoredPolygon(contour, style.TopFill);
-
-        // Slightly raised/lighter interior wash for soft Mario-style ground reading.
-        Span<NVec> innerN = stackalloc NVec[contour.Length];
-        WorldMapLayout.ExpandRadial(nContour, -18f, -13f, new NVec(-4f, -3f), innerN);
-        c.SpanColoredPolygon(Toon.AsGodot(innerN), style.TopInner);
-
-        // Overhanging bright lip along the south-facing rim of the plateau.
-        for (int i = 0; i < facets.Count; i++)
+        // Crisp pixel foam ring along the shoreline.
+        for (int y = 0; y < h; y++)
         {
-            var f = facets[i];
-            var ta = new Vector2(f.TopA.X, f.TopA.Y);
-            var tb = new Vector2(f.TopB.X, f.TopB.Y);
-            c.SpanColoredPolygon([ta, tb, tb + new Vector2(0f, 8f), ta + new Vector2(0f, 8f)], style.LipColor);
-            c.DrawLine(ta + new Vector2(0f, 8f), tb + new Vector2(0f, 8f), Palette.Ink with { A = 0.85f }, 2.2f, true);
+            for (int x = 0; x < w; x++)
+            {
+                if (!mask[y * w + x]) continue;
+                bool edge = !MaskAt(mask, x - 1, y) || !MaskAt(mask, x + 1, y) || !MaskAt(mask, x, y - 1) || !MaskAt(mask, x, y + 1);
+                if (!edge) continue;
+                int by = Math.Min(h - 1, y + cliffH);
+                for (int dy = -1; dy <= foamR / 2; dy++)
+                    for (int dx = -foamR / 2; dx <= foamR / 2; dx++)
+                        if (dx * dx + dy * dy <= (foamR * foamR) / 4 + 1)
+                            buf.SetPixel(x + dx, by + dy, Foam);
+            }
+        }
+    }
+
+    private static void DrawPixelIsland(PixelBuffer buf, bool[] mask, PixelIslandStyle s)
+    {
+        int w = VirtualWidth, h = VirtualHeight;
+
+        // 1. Extruded vertical south-facing cliff columns.
+        for (int x = 0; x < w; x++)
+        {
+            for (int y = h - 2; y >= 0; y--)
+            {
+                if (!mask[y * w + x] || mask[(y + 1) * w + x]) continue;
+
+                // Estimate slope for sunlit west vs shaded east cliff tone.
+                bool dropLeft = !MaskAt(mask, x - 3, y + 1);
+                bool dropRight = !MaskAt(mask, x + 3, y + 1);
+                var cliffCol = dropLeft && !dropRight ? s.CliffLight
+                    : dropRight && !dropLeft ? s.CliffDark
+                    : s.CliffMid;
+
+                bool crack = (x % 7 == 0) || (x % 13 == 4);
+                bool magma = s.HasMagmaVeins && (x % 19 == 7 || x % 23 == 11);
+
+                for (int d = 1; d <= s.CliffHeight; d++)
+                {
+                    int cy = y + d;
+                    if (cy >= h) break;
+
+                    Rgba32 col;
+                    if (d <= 2) col = s.Lip;
+                    else if (d == 3) col = Ink;
+                    else if (d == s.CliffHeight) col = Ink;
+                    else if (d >= s.CliffHeight - 2) col = cliffCol.Darken(0.32f);
+                    else if (magma && d >= 5 && d <= s.CliffHeight - 3) col = d % 2 == 0 ? Rgba32.FromHex("ff961a") : Rgba32.FromHex("e04a14");
+                    else if (crack && d >= 5 && d <= s.CliffHeight - 3) col = cliffCol.Darken(0.38f);
+                    else col = (d % 4 == 0 && PixelBuffer.Hash(x, cy, 3) > 0.65f) ? cliffCol.Lighten(0.14f) : cliffCol;
+
+                    buf.SetPixel(x, cy, col);
+                }
+
+                // Vertical side border ink on cliff edges.
+                if (!MaskAt(mask, x - 1, y))
+                    for (int d = 1; d <= s.CliffHeight; d++) buf.SetPixel(x - 1, y + d, Ink);
+                if (!MaskAt(mask, x + 1, y))
+                    for (int d = 1; d <= s.CliffHeight; d++) buf.SetPixel(x + 1, y + d, Ink);
+            }
         }
 
-        // Crisp outer ink loop around the whole tabletop.
-        Toon.Closed(c, contour, Palette.Ink, 3.2f);
+        // 2. Textured tabletop top surface.
+        for (int y = 0; y < h; y++)
+        {
+            for (int x = 0; x < w; x++)
+            {
+                if (!mask[y * w + x]) continue;
+                bool border = !MaskAt(mask, x - 1, y) || !MaskAt(mask, x + 1, y) || !MaskAt(mask, x, y - 1) || !MaskAt(mask, x, y + 1);
+                if (border)
+                {
+                    buf.SetPixel(x, y, Ink);
+                    continue;
+                }
+
+                bool innerRim = !MaskAt(mask, x - 2, y) || !MaskAt(mask, x + 2, y) || !MaskAt(mask, x, y - 2) || !MaskAt(mask, x, y + 2);
+                if (innerRim)
+                {
+                    buf.SetPixel(x, y, s.TopLight);
+                    continue;
+                }
+
+                float n = PixelBuffer.Hash(x, y, 7);
+                var col = s.TopBase;
+                if (s.SandGrain)
+                {
+                    if (n > 0.90f) col = s.TopLight;
+                    else if (n < 0.08f) col = s.TopDark;
+                }
+                else
+                {
+                    // Classic pixel tufts / pebbles every few pixels.
+                    if (n > 0.93f) col = s.TopLight;
+                    else if (n < 0.06f) col = s.TopDark;
+                    if (x % 9 == 2 && y % 9 == 4 && n > 0.5f)
+                    {
+                        buf.SetPixel(x, y, s.TopDark);
+                        buf.SetPixel(x + 1, y, s.TopDark);
+                        continue;
+                    }
+                }
+
+                buf.SetPixel(x, y, col);
+            }
+        }
     }
+
+    private static bool MaskAt(bool[] mask, int x, int y) =>
+        (uint)x < VirtualWidth && (uint)y < VirtualHeight && mask[y * VirtualWidth + x];
 
     // ================================================================= Biomes
 
-    private static void DrawSwampIsland(CanvasItem c, Vector2 size, Vector2[] pts, Vector2[] upperPts)
+    private static void DrawSwampIsland(PixelBuffer buf, bool[] mask, bool[] upperMask)
     {
-        DrawPlateauGeometry(c, pts, new PlateauStyle(
-            48f,
-            Colors.Transparent,
-            Colors.Transparent,
-            new Color("a87447"),
-            new Color("6d4727"),
-            new Color("c48d59"),
-            new Color("5ba138"),
-            new Color("74bc47"),
-            new Color("8ed255"),
-            false));
+        DrawPixelIsland(buf, mask, new PixelIslandStyle(
+            CliffHeight: 12,
+            TopBase: Rgba32.FromHex("56be36"),
+            TopLight: Rgba32.FromHex("82e050"),
+            TopDark: Rgba32.FromHex("3b9624"),
+            Lip: Rgba32.FromHex("7ad444"),
+            CliffLight: Rgba32.FromHex("da965a"),
+            CliffMid: Rgba32.FromHex("b46e38"),
+            CliffDark: Rgba32.FromHex("7f4822")));
 
-        float w = size.X, h = size.Y;
+        // Sunken toxic swamp pool (right/bottom-right of 1-1).
+        const int px = 109, py = 169;
+        buf.FillEllipse(px, py, 24, 17, Ink);
+        buf.FillEllipse(px, py, 23, 16, Rgba32.FromHex("3a7022"));
+        buf.FillEllipse(px, py + 1, 21, 14, Rgba32.FromHex("60b636"));
+        buf.FillEllipse(px - 4, py - 2, 13, 7, Rgba32.FromHex("96df52"));
+        // Two pixel lily pads.
+        buf.FillEllipse(px - 10, py + 6, 3, 2, Rgba32.FromHex("398824"));
+        buf.SetPixel(px - 8, py + 6, Rgba32.FromHex("60b636"));
+        buf.FillEllipse(px + 9, py + 7, 3, 2, Rgba32.FromHex("398824"));
+        buf.SetPixel(px + 11, py + 7, Rgba32.FromHex("60b636"));
+        // Mini wooden dock extending into the pool.
+        buf.FillRect(px - 29, py - 3, 11, 6, Ink);
+        buf.FillRect(px - 28, py - 2, 9, 4, Rgba32.FromHex("b0743c"));
+        for (int dx = 2; dx < 9; dx += 3) buf.DrawLine(px - 28 + dx, py - 2, px - 28 + dx, py + 1, Rgba32.FromHex("784a22"));
+        // Three iconic purple pixel octopus tentacles.
+        DrawPixelTentacle(buf, px - 2, py + 1, px - 7, py - 14);
+        DrawPixelTentacle(buf, px + 6, py + 2, px + 11, py - 12);
+        DrawPixelTentacle(buf, px + 1, py + 5, px + 4, py - 7);
 
-        // Sunken toxic swamp pool on the east/south-east side of the island.
-        var poolCenter = new Vector2(w * 0.225f, h * 0.625f);
-        Span<Vector2> rim = stackalloc Vector2[24];
-        Span<Vector2> water = stackalloc Vector2[24];
-        Span<Vector2> shine = stackalloc Vector2[16];
-        Toon.EllipsePoints(rim, poolCenter, new Vector2(w * 0.055f, h * 0.068f), -0.18f);
-        Toon.EllipsePoints(water, poolCenter + new Vector2(0f, 4f), new Vector2(w * 0.049f, h * 0.058f), -0.18f);
-        Toon.EllipsePoints(shine, poolCenter + new Vector2(-10f, -8f), new Vector2(w * 0.028f, h * 0.025f), -0.18f);
-        c.SpanColoredPolygon(rim, new Color("355e22"));
-        Toon.Closed(c, rim, Palette.Ink, 2.4f);
-        c.SpanColoredPolygon(water, Palette.SwampMid);
-        c.SpanColoredPolygon(shine, Palette.SwampSurface);
+        // Raised north-west terrace + ladder + mini fort + Gueule-Plante.
+        DrawPixelIsland(buf, upperMask, new PixelIslandStyle(
+            CliffHeight: 6,
+            TopBase: Rgba32.FromHex("66c940"),
+            TopLight: Rgba32.FromHex("92ea5d"),
+            TopDark: Rgba32.FromHex("479e2d"),
+            Lip: Rgba32.FromHex("94e860"),
+            CliffLight: Rgba32.FromHex("cf8b50"),
+            CliffMid: Rgba32.FromHex("a66634"),
+            CliffDark: Rgba32.FromHex("73411e")));
 
-        // Two lily pads.
-        DrawLilyPad(c, poolCenter + new Vector2(-42f, 22f), 11f, 0.5f);
-        DrawLilyPad(c, poolCenter + new Vector2(36f, 26f), 9f, 2.4f);
+        // Mini wooden ladder connecting the terrace to the lower grass.
+        const int lx = 68, ly = 122;
+        buf.FillRect(lx, ly, 6, 8, Ink);
+        buf.DrawLine(lx + 1, ly, lx + 1, ly + 7, Rgba32.FromHex("cc8a4e"));
+        buf.DrawLine(lx + 4, ly, lx + 4, ly + 7, Rgba32.FromHex("cc8a4e"));
+        for (int ry = ly + 1; ry < ly + 7; ry += 2) buf.DrawLine(lx + 2, ry, lx + 3, ry, Rgba32.FromHex("ecc080"));
 
-        // Mini wooden dock extending into the swamp pool.
-        var dock = new Rect2(poolCenter + new Vector2(-w * 0.064f, -14f), new Vector2(46f, 22f));
-        Toon.Rect(c, dock, Palette.Wood, 2.2f);
-        for (int i = 1; i < 4; i++)
-        {
-            float px = dock.Position.X + i * dock.Size.X / 4f;
-            c.DrawLine(new Vector2(px, dock.Position.Y + 2f), new Vector2(px, dock.End.Y - 2f), Palette.WoodDark, 1.8f, true);
-        }
+        // Stone fort & peeking Gueule-Plante.
+        DrawPixelFort(buf, 49, 94);
+        DrawPixelChomper(buf, 54, 88);
 
-        // Three iconic purple octopus tentacles curling out of the pool.
-        DrawMiniTentacle(c, poolCenter + new Vector2(-10f, -12f), poolCenter + new Vector2(-28f, -52f), poolCenter + new Vector2(-6f, -86f), 14f, 4f);
-        DrawMiniTentacle(c, poolCenter + new Vector2(18f, -2f), poolCenter + new Vector2(32f, -44f), poolCenter + new Vector2(48f, -72f), 13f, 3.8f);
-        DrawMiniTentacle(c, poolCenter + new Vector2(4f, 12f), poolCenter + new Vector2(2f, -24f), poolCenter + new Vector2(22f, -46f), 11f, 3.5f);
-
-        // Raised north-west terrace with stone ruin and mini Gueule-Plante.
-        DrawPlateauGeometry(c, upperPts, new PlateauStyle(
-            24f,
-            Colors.Transparent,
-            Colors.Transparent,
-            new Color("9e6b3f"),
-            new Color("684324"),
-            new Color("be8857"),
-            new Color("68af3f"),
-            new Color("82c752"),
-            new Color("9ae062"),
-            false));
-
-        // Mini wooden ladder leading up to the terrace.
-        var ladPos = new Vector2(w * 0.145f, h * 0.448f);
-        Toon.Stroke(c, ladPos + new Vector2(-7f, 0f), ladPos + new Vector2(-7f, 28f), 3.6f, Palette.Wood, 1.5f);
-        Toon.Stroke(c, ladPos + new Vector2(7f, 0f), ladPos + new Vector2(7f, 28f), 3.6f, Palette.Wood, 1.5f);
-        for (int i = 0; i < 4; i++)
-        {
-            float ry = ladPos.Y + 4f + i * 7f;
-            c.DrawLine(new Vector2(ladPos.X - 7f, ry), new Vector2(ladPos.X + 7f, ry), Palette.Ink, 2.5f, true);
-        }
-
-        // Ruined stone fort & peeking Gueule-Plante on the upper terrace.
-        var fortPos = new Vector2(w * 0.118f, h * 0.375f);
-        Toon.Rect(c, new Rect2(fortPos + new Vector2(-34f, -18f), new Vector2(68f, 30f)), Palette.Stone, 2.4f);
-        Toon.Rect(c, new Rect2(fortPos + new Vector2(-38f, -26f), new Vector2(18f, 10f)), Palette.StoneLight, 2.0f);
-        Toon.Rect(c, new Rect2(fortPos + new Vector2(-8f, -26f), new Vector2(16f, 10f)), Palette.StoneLight, 2.0f);
-        Toon.Rect(c, new Rect2(fortPos + new Vector2(20f, -26f), new Vector2(18f, 10f)), Palette.StoneLight, 2.0f);
-        Toon.Rect(c, new Rect2(fortPos + new Vector2(-10f, -4f), new Vector2(20f, 16f)), Palette.Ink, 1.5f);
-        DrawMiniChomper(c, fortPos + new Vector2(0f, -24f));
-
-        // Clusters of round Mario-style trees framing the swamp plateau.
-        DrawRoundTree(c, new Vector2(w * 0.088f, h * 0.54f), 20f, 1);
-        DrawRoundTree(c, new Vector2(w * 0.108f, h * 0.58f), 17f, 2);
-        DrawRoundTree(c, new Vector2(w * 0.095f, h * 0.65f), 22f, 3);
-        DrawRoundTree(c, new Vector2(w * 0.125f, h * 0.685f), 18f, 4);
-        DrawRoundTree(c, new Vector2(w * 0.225f, h * 0.42f), 21f, 5);
-        DrawRoundTree(c, new Vector2(w * 0.252f, h * 0.455f), 18f, 6);
-        DrawRoundTree(c, new Vector2(w * 0.175f, h * 0.705f), 16f, 7);
-    }
-
-    private static void DrawBeachIsland(CanvasItem c, Vector2 size, Vector2[] pts)
-    {
-        DrawPlateauGeometry(c, pts, new PlateauStyle(
-            24f,
-            Colors.Transparent,
-            Colors.Transparent,
-            PlatformNode.SandDeep,
-            PlatformNode.SandDeep.Darkened(0.28f),
-            PlatformNode.SandMid,
-            PlatformNode.SandMid,
-            PlatformNode.SandLight,
-            new Color("fae6b5"),
-            false));
-
-        float w = size.X, h = size.Y;
-
-        // Soft curved dune crest lines.
-        c.SpanPolyline([new(w * 0.32f, h * 0.33f), new(w * 0.355f, h * 0.31f), new(w * 0.39f, h * 0.325f)], PlatformNode.SandDeep with { A = 0.4f }, 2.4f, true);
-        c.SpanPolyline([new(w * 0.43f, h * 0.27f), new(w * 0.465f, h * 0.255f), new(w * 0.495f, h * 0.275f)], PlatformNode.SandDeep with { A = 0.35f }, 2.4f, true);
-
-        // Small bright oasis pond.
-        var oasis = new Vector2(w * 0.345f, h * 0.355f);
-        Span<Vector2> oasisRim = stackalloc Vector2[18];
-        Span<Vector2> oasisWater = stackalloc Vector2[18];
-        Toon.EllipsePoints(oasisRim, oasis, new Vector2(36f, 18f), 0.15f);
-        Toon.EllipsePoints(oasisWater, oasis + new Vector2(0f, 2f), new Vector2(30f, 13f), 0.15f);
-        c.SpanColoredPolygon(oasisRim, SeaNode.Foam with { A = 0.85f });
-        c.SpanColoredPolygon(oasisWater, SeaNode.Surface);
-        Toon.Closed(c, oasisWater, Palette.Ink with { A = 0.7f }, 1.8f);
-
-        // Stepped mini pyramid on the east dune.
-        var pyr = new Vector2(w * 0.470f, h * 0.315f);
-        Toon.GroundShadow(c, pyr + new Vector2(0f, 14f), 32f, 0.22f);
-        Toon.Rect(c, new Rect2(pyr + new Vector2(-28f, -2f), new Vector2(56f, 16f)), new Color("d29c53"), 2.0f);
-        Toon.Rect(c, new Rect2(pyr + new Vector2(-19f, -15f), new Vector2(38f, 14f)), new Color("e2af63"), 2.0f);
-        Toon.Rect(c, new Rect2(pyr + new Vector2(-10f, -26f), new Vector2(20f, 12f)), new Color("f0c274"), 2.0f);
-        Toon.Poly(c, [pyr + new Vector2(-8f, -26f), pyr + new Vector2(0f, -38f), pyr + new Vector2(8f, -26f)], Palette.Gold, 1.8f);
-
-        // Striped red-and-white parasol near P-1.
-        var para = new Vector2(w * 0.445f, h * 0.365f);
-        Toon.GroundShadow(c, para + new Vector2(2f, 4f), 18f, 0.25f);
-        Toon.Stroke(c, para + new Vector2(0f, 4f), para + new Vector2(4f, -24f), 3.4f, Palette.White, 1.6f);
-        var pTop = para + new Vector2(4f, -32f);
-        Toon.Poly(c, [pTop + new Vector2(-20f, 10f), pTop + new Vector2(-12f, -2f), pTop, pTop + new Vector2(12f, -2f), pTop + new Vector2(20f, 10f)], Palette.TntRed, 2.0f);
-        c.SpanColoredPolygon([pTop + new Vector2(-8f, 9f), pTop + new Vector2(-4f, -1f), pTop + new Vector2(4f, -1f), pTop + new Vector2(8f, 9f)], Palette.White);
-        c.DrawCircle(pTop + new Vector2(0f, -2f), 2.5f, Palette.Gold);
-
-        // Three curved palm trees with ground shadows.
-        DrawPalmTree(c, new Vector2(w * 0.328f, h * 0.295f), 0.95f, -1);
-        DrawPalmTree(c, new Vector2(w * 0.365f, h * 0.262f), 0.80f, 1);
-        DrawPalmTree(c, new Vector2(w * 0.490f, h * 0.365f), 0.72f, -1);
-
-        // Playful mini TNT crate.
-        DrawMiniTnt(c, new Vector2(w * 0.442f, h * 0.278f), 0.85f);
-    }
-
-    private static void DrawVolcanoIsland(CanvasItem c, Vector2 size, Vector2[] pts, Vector2[] calderaPts)
-    {
-        DrawPlateauGeometry(c, pts, new PlateauStyle(
-            52f,
-            Colors.Transparent,
-            Colors.Transparent,
-            Palette.HellRock,
-            Palette.HellRockDark,
-            Palette.HellRockLight,
-            new Color("5b2d2a"),
-            new Color("6e3731"),
-            new Color("8c4738"),
-            false,
-            DrawMagmaVeins: true));
-
-        float w = size.X, h = size.Y;
-
-        // Cracked dark basalt rings & glowing fissures on the main floor.
-        c.SpanPolyline([new(w * 0.50f, h * 0.63f), new(w * 0.54f, h * 0.67f), new(w * 0.52f, h * 0.73f)], Palette.LavaMid with { A = 0.72f }, 3.4f, true);
-        c.SpanPolyline([new(w * 0.67f, h * 0.62f), new(w * 0.70f, h * 0.67f), new(w * 0.69f, h * 0.73f)], Palette.LavaSurface with { A = 0.78f }, 3.6f, true);
-
-        // Flattened 3/4 volcanic mesa / caldera (not a sharp side-profile triangle!).
-        DrawPlateauGeometry(c, calderaPts, new PlateauStyle(
-            56f,
-            Colors.Transparent,
-            Colors.Transparent,
-            new Color("4f3130"),
-            new Color("2c1718"),
-            new Color("7a483c"),
-            new Color("542925"),
-            new Color("733322"),
-            new Color("a84b26"),
-            false,
-            DrawMagmaVeins: true));
-
-        // Large wide elliptical glowing lava crater atop the flattened caldera.
-        var crater = new Vector2(w * 0.595f, h * 0.482f);
-        Span<Vector2> outer = stackalloc Vector2[28];
-        Span<Vector2> mid = stackalloc Vector2[28];
-        Span<Vector2> core = stackalloc Vector2[24];
-        Toon.EllipsePoints(outer, crater, new Vector2(w * 0.052f, h * 0.036f));
-        Toon.EllipsePoints(mid, crater + new Vector2(0f, 1f), new Vector2(w * 0.041f, h * 0.027f));
-        Toon.EllipsePoints(core, crater + new Vector2(-4f, 0f), new Vector2(w * 0.024f, h * 0.015f));
-        c.SpanColoredPolygon(outer, Palette.LavaDeep);
-        Toon.Closed(c, outer, Palette.Ink, 2.8f);
-        c.SpanColoredPolygon(mid, Palette.LavaMid);
-        c.SpanColoredPolygon(core, Palette.LavaSurface);
-        Toon.Ellipse(c, crater + new Vector2(-6f, -1f), new Vector2(18f, 6f), Palette.LavaCore, 0f);
-
-        // Two winding lava rivers spilling over the front rim of the caldera down toward the coast.
-        ReadOnlySpan<Vector2> riverA =
+        // Dense SMW-style round pixel tree groves.
+        (int x, int y)[] trees =
         [
-            crater + new Vector2(-34f, 24f),
-            new(w * 0.556f, h * 0.556f),
-            new(w * 0.542f, h * 0.612f),
-            new(w * 0.525f, h * 0.685f),
-            new(w * 0.535f, h * 0.768f),
+            (37, 134), (47, 139), (32, 146), (41, 157), (35, 170),
+            (49, 171), (42, 181), (58, 181), (72, 183),
+            (99, 102), (110, 105), (120, 113), (105, 114),
         ];
-        c.SpanPolyline(riverA, Palette.Ink, 15f, true);
-        c.SpanPolyline(riverA, Palette.LavaMid, 10f, true);
-        c.SpanPolyline(riverA, Palette.LavaSurface, 5f, true);
-
-        ReadOnlySpan<Vector2> riverB =
-        [
-            crater + new Vector2(40f, 22f),
-            new(w * 0.635f, h * 0.555f),
-            new(w * 0.665f, h * 0.612f),
-            new(w * 0.682f, h * 0.685f),
-            new(w * 0.668f, h * 0.760f),
-        ];
-        c.SpanPolyline(riverB, Palette.Ink, 16f, true);
-        c.SpanPolyline(riverB, Palette.LavaMid, 11f, true);
-        c.SpanPolyline(riverB, Palette.LavaSurface, 5.5f, true);
-
-        // Small volcanic boulders & craters.
-        DrawObsidianRock(c, new Vector2(w * 0.505f, h * 0.68f), 1.0f);
-        DrawObsidianRock(c, new Vector2(w * 0.655f, h * 0.72f), 0.9f);
-        DrawObsidianRock(c, new Vector2(w * 0.692f, h * 0.56f), 0.85f);
-        DrawMiniCrater(c, new Vector2(w * 0.522f, h * 0.61f), 18f);
-        DrawMiniCrater(c, new Vector2(w * 0.680f, h * 0.66f), 16f);
-
-        // Iconic TNT crates flanking the arena.
-        DrawMiniTnt(c, new Vector2(w * 0.545f, h * 0.715f), 1.0f);
-        DrawMiniTnt(c, new Vector2(w * 0.652f, h * 0.678f), 0.95f);
+        foreach (var (tx, ty) in trees) DrawPixelTree(buf, tx, ty);
     }
 
-    private static void DrawMysteryIsland(CanvasItem c, Vector2 size, Vector2[] pts)
+    private static void DrawBeachIsland(PixelBuffer buf, bool[] mask)
     {
-        DrawPlateauGeometry(c, pts, new PlateauStyle(
-            54f,
-            Colors.Transparent,
-            Colors.Transparent,
-            new Color("433e5c"),
-            new Color("262338"),
-            new Color("5f597d"),
-            new Color("514b6a"),
-            new Color("615b7d"),
-            new Color("7c759a"),
-            false));
+        DrawPixelIsland(buf, mask, new PixelIslandStyle(
+            CliffHeight: 6,
+            TopBase: Rgba32.FromHex("f2d282"),
+            TopLight: Rgba32.FromHex("fae6a8"),
+            TopDark: Rgba32.FromHex("d8ae5d"),
+            Lip: Rgba32.FromHex("fff0be"),
+            CliffLight: Rgba32.FromHex("d99a54"),
+            CliffMid: Rgba32.FromHex("b8783c"),
+            CliffDark: Rgba32.FromHex("885426"),
+            SandGrain: true));
 
-        float w = size.X, h = size.Y;
+        // Tiny bright oasis pond.
+        buf.FillEllipse(164, 96, 9, 5, Ink);
+        buf.FillEllipse(164, 96, 8, 4, Rgba32.FromHex("4fd0e4"));
+        buf.DrawLine(160, 94, 164, 94, White);
 
-        // Subtle silhouette of a future Bomb-Cat factory (nod to docs/concept-art/01-world-map.jpg).
-        var fx = w * 0.845f;
-        var fy = h * 0.395f;
-        Color sil = new Color("2f2b42") with { A = 0.72f };
-        c.DrawRect(new Rect2(fx - 54f, fy - 24f, 108f, 44f), sil);
-        c.DrawRect(new Rect2(fx - 40f, fy - 64f, 18f, 42f), sil);
-        c.DrawRect(new Rect2(fx + 10f, fy - 74f, 20f, 52f), sil);
-        // Tiny cat ears on the factory roofline.
-        c.SpanColoredPolygon([new(fx - 20f, fy - 24f), new(fx - 12f, fy - 42f), new(fx - 2f, fy - 24f)], sil);
-        c.SpanColoredPolygon([new(fx + 2f, fy - 24f), new(fx + 12f, fy - 42f), new(fx + 20f, fy - 24f)], sil);
-        // Faint warm factory windows.
-        Color win = Palette.Gold with { A = 0.28f };
-        for (int i = 0; i < 4; i++)
-            c.DrawRect(new Rect2(fx - 38f + i * 22f, fy - 10f, 12f, 10f), win);
+        // Stepped mini pyramid.
+        const int pyX = 224, pyY = 82;
+        buf.FillRect(pyX - 7, pyY + 1, 15, 5, Ink);
+        buf.FillRect(pyX - 6, pyY + 2, 13, 3, Rgba32.FromHex("cf9448"));
+        buf.FillRect(pyX - 5, pyY - 2, 11, 4, Ink);
+        buf.FillRect(pyX - 4, pyY - 1, 9, 2, Rgba32.FromHex("e2aa5a"));
+        buf.FillRect(pyX - 3, pyY - 5, 7, 4, Ink);
+        buf.FillRect(pyX - 2, pyY - 4, 5, 2, Rgba32.FromHex("f3c46e"));
+        buf.FillRect(pyX - 1, pyY - 7, 3, 2, Rgba32.FromHex("ffd23f"));
 
-        // Dead gnarled trees on the misty plateau edges.
-        DrawDeadTree(c, new Vector2(w * 0.785f, h * 0.43f), 0.95f);
-        DrawDeadTree(c, new Vector2(w * 0.915f, h * 0.46f), 0.85f);
-        DrawDeadTree(c, new Vector2(w * 0.885f, h * 0.56f), 0.75f);
+        // Striped red-and-white parasol.
+        const int ux = 212, uy = 95;
+        buf.DrawLine(ux, uy + 2, ux, uy - 5, Ink);
+        buf.FillRect(ux - 4, uy - 7, 9, 3, Ink);
+        buf.FillRect(ux - 3, uy - 6, 2, 2, Rgba32.FromHex("e03030"));
+        buf.FillRect(ux - 1, uy - 6, 3, 2, White);
+        buf.FillRect(ux + 2, uy - 6, 2, 2, Rgba32.FromHex("e03030"));
+
+        // Curved pixel palm trees.
+        DrawPixelPalm(buf, 156, 78);
+        DrawPixelPalm(buf, 174, 70);
+        DrawPixelPalm(buf, 232, 98);
+
+        // Mini TNT crate.
+        DrawPixelTnt(buf, 208, 72);
     }
 
-    // ================================================================= Roads & Bridges
-
-    private static void DrawStaticRoutes(CanvasItem c, Vector2 size, Vector2[] swampPts, Vector2[] beachPts, Vector2[] volcanoPts, Vector2[] mysteryPts)
+    private static void DrawVolcanoIsland(PixelBuffer buf, bool[] mask, bool[] calderaMask)
     {
-        var nSize = new NVec(size.X, size.Y);
-        Span<Vector2> curve = stackalloc Vector2[29];
-        Span<NVec> curveN = stackalloc NVec[29];
-        Span<bool> onLand = stackalloc bool[28];
+        DrawPixelIsland(buf, mask, new PixelIslandStyle(
+            CliffHeight: 13,
+            TopBase: Rgba32.FromHex("5c2d2a"),
+            TopLight: Rgba32.FromHex("783d36"),
+            TopDark: Rgba32.FromHex("421f1e"),
+            Lip: Rgba32.FromHex("8e4838"),
+            CliffLight: Rgba32.FromHex("6f4842"),
+            CliffMid: Rgba32.FromHex("4e3130"),
+            CliffDark: Rgba32.FromHex("2e1b1c"),
+            HasMagmaVeins: true));
+
+        // Glowing basalt floor fissures.
+        buf.DrawLine(242, 168, 256, 180, Rgba32.FromHex("e65014"));
+        buf.DrawLine(256, 180, 252, 198, Rgba32.FromHex("ff9b1a"));
+        buf.DrawLine(322, 166, 336, 178, Rgba32.FromHex("ff9b1a"));
+        buf.DrawLine(336, 178, 330, 196, Rgba32.FromHex("e65014"));
+
+        // Flattened 3/4 volcanic caldera mesa.
+        DrawPixelIsland(buf, calderaMask, new PixelIslandStyle(
+            CliffHeight: 14,
+            TopBase: Rgba32.FromHex("542925"),
+            TopLight: Rgba32.FromHex("803a28"),
+            TopDark: Rgba32.FromHex("3b1b18"),
+            Lip: Rgba32.FromHex("aa4c24"),
+            CliffLight: Rgba32.FromHex("7c4a3c"),
+            CliffMid: Rgba32.FromHex("52302d"),
+            CliffDark: Rgba32.FromHex("2c1718"),
+            HasMagmaVeins: true));
+
+        // Wide elliptical bubbling lava crater.
+        const int cx = 286, cy = 130;
+        buf.FillEllipse(cx, cy, 24, 10, Ink);
+        buf.FillEllipse(cx, cy, 23, 9, Rgba32.FromHex("8a180a"));
+        buf.FillEllipse(cx, cy, 19, 7, Rgba32.FromHex("e64212"));
+        buf.FillEllipse(cx - 1, cy, 12, 4, Rgba32.FromHex("ff9b1a"));
+        buf.FillEllipse(cx - 2, cy, 6, 2, Rgba32.FromHex("fff2a0"));
+
+        // Two pixel lava rivers cascading down toward the southern coast.
+        DrawPixelLavaRiver(buf, [(cx - 10, cy + 7), (266, 151), (260, 168), (255, 192), (258, 208)]);
+        DrawPixelLavaRiver(buf, [(cx + 10, cy + 7), (306, 151), (318, 168), (326, 189), (320, 205)]);
+
+        // Volcanic boulders & TNT crates.
+        DrawPixelRock(buf, 240, 182);
+        DrawPixelRock(buf, 314, 194);
+        DrawPixelRock(buf, 332, 150);
+        DrawPixelTnt(buf, 258, 190);
+        DrawPixelTnt(buf, 312, 180);
+    }
+
+    private static void DrawMysteryIsland(PixelBuffer buf, bool[] mask)
+    {
+        DrawPixelIsland(buf, mask, new PixelIslandStyle(
+            CliffHeight: 14,
+            TopBase: Rgba32.FromHex("514b6a"),
+            TopLight: Rgba32.FromHex("686187"),
+            TopDark: Rgba32.FromHex("3d3852"),
+            Lip: Rgba32.FromHex("787098"),
+            CliffLight: Rgba32.FromHex("5b5578"),
+            CliffMid: Rgba32.FromHex("413b59"),
+            CliffDark: Rgba32.FromHex("262238")));
+
+        // Silhouette of a future Bomb-Cat factory (nod to docs/concept-art/01-world-map.jpg).
+        var sil = Rgba32.FromHex("2d2840");
+        buf.FillRect(392, 102, 27, 13, sil);
+        buf.FillRect(395, 91, 5, 12, sil);
+        buf.FillRect(408, 88, 6, 15, sil);
+        // Little cat ears on the roof.
+        buf.DrawLine(400, 101, 402, 97, sil); buf.DrawLine(402, 97, 404, 101, sil); buf.FillRect(401, 99, 3, 3, sil);
+        buf.DrawLine(406, 101, 408, 97, sil); buf.DrawLine(408, 97, 410, 101, sil); buf.FillRect(407, 99, 3, 3, sil);
+        var win = Rgba32.FromHex("ffd23f", 100);
+        for (int i = 0; i < 4; i++) buf.FillRect(395 + i * 6, 106, 3, 3, win);
+
+        // Dead gnarled pixel trees.
+        DrawPixelDeadTree(buf, 376, 114);
+        DrawPixelDeadTree(buf, 439, 124);
+        DrawPixelDeadTree(buf, 424, 150);
+    }
+
+    // ================================================================= Continuous routes (NO DOTS)
+
+    private static void DrawContinuousRoutes(
+        PixelBuffer buf,
+        NVec size,
+        bool[] swampMask,
+        bool[] beachMask,
+        bool[] volcanoMask,
+        bool[] mysteryMask,
+        bool beachUnlocked,
+        bool hellUnlocked)
+    {
+        const int samples = 96;
+        Span<NVec> pts = stackalloc NVec[samples];
+        Span<bool> onLand = stackalloc bool[samples];
+
+        var roadInk = Ink;
+        var roadEdgeOpen = Rgba32.FromHex("c7ae7a");
+        var roadFillOpen = Rgba32.FromHex("f6e6b4");
+        var roadEdgeLock = Rgba32.FromHex("635b57");
+        var roadFillLock = Rgba32.FromHex("8d847c");
+
+        var woodOpen = Rgba32.FromHex("b8783c");
+        var woodOpenAlt = Rgba32.FromHex("d69656");
+        var woodLock = Rgba32.FromHex("6c5848");
+        var woodLockAlt = Rgba32.FromHex("846e5a");
 
         for (int seg = 0; seg < WorldMapLayout.RouteSegmentCount; seg++)
         {
-            WorldMapLayout.SampleRoute(seg, nSize, curveN);
-            for (int i = 0; i < curve.Length; i++) curve[i] = new Vector2(curveN[i].X, curveN[i].Y);
-
-            for (int i = 0; i < curve.Length - 1; i++)
+            WorldMapLayout.SampleRoute(seg, size, pts);
+            for (int i = 0; i < samples; i++)
             {
-                var a = curve[i];
-                var b = curve[i + 1];
-                var mid = new NVec((a.X + b.X) * 0.5f, (a.Y + b.Y) * 0.5f);
+                int ix = Math.Clamp((int)MathF.Round(pts[i].X), 0, VirtualWidth - 1);
+                int iy = Math.Clamp((int)MathF.Round(pts[i].Y), 0, VirtualHeight - 1);
                 onLand[i] =
-                    WorldMapLayout.PointInPolygon(Toon.AsNum(swampPts), mid) ||
-                    WorldMapLayout.PointInPolygon(Toon.AsNum(beachPts), mid) ||
-                    WorldMapLayout.PointInPolygon(Toon.AsNum(volcanoPts), mid) ||
-                    WorldMapLayout.PointInPolygon(Toon.AsNum(mysteryPts), mid);
+                    MaskAt(swampMask, ix, iy) ||
+                    MaskAt(beachMask, ix, iy) ||
+                    MaskAt(volcanoMask, ix, iy) ||
+                    MaskAt(mysteryMask, ix, iy);
             }
 
-            // Pass 1: sea bridges & stepping stones behind road ends.
-            for (int i = 0; i < curve.Length - 1; i++)
+            bool segUnlocked = seg == 0 ? beachUnlocked : seg == 1 ? hellUnlocked : false;
+            var edgeCol = segUnlocked ? roadEdgeOpen : roadEdgeLock;
+            var fillCol = segUnlocked ? roadFillOpen : roadFillLock;
+
+            // Pass 1: sea bridges & stepping pillars behind road ends.
+            for (int i = 0; i < samples - 1; i++)
             {
-                if (onLand[i]) continue;
-                var a = curve[i];
-                var b = curve[i + 1];
+                if (onLand[i] && onLand[i + 1]) continue;
+                int x0 = (int)MathF.Round(pts[i].X), y0 = (int)MathF.Round(pts[i].Y);
+                int x1 = (int)MathF.Round(pts[i + 1].X), y1 = (int)MathF.Round(pts[i + 1].Y);
+
                 if (seg == 0)
-                    DrawBridgePlankSegment(c, a, b, Palette.Wood, Palette.WoodDark, stilts: i % 2 == 0);
+                {
+                    if (i % 6 == 0)
+                    {
+                        buf.DrawLine(x0, y0, x0, y0 + 5, Ink);
+                        buf.DrawLine(x0 + 1, y0, x0 + 1, y0 + 4, Rgba32.FromHex("784a22"));
+                        buf.SetPixel(x0, y0 + 5, Foam);
+                    }
+
+                    buf.DrawThickLine(x0, y0, x1, y1, 3, Ink);
+                    buf.DrawThickLine(x0, y0, x1, y1, 2, (i / 2) % 2 == 0 ? (segUnlocked ? woodOpen : woodLock) : (segUnlocked ? woodOpenAlt : woodLockAlt));
+                }
                 else if (seg == 1)
-                    DrawBridgePlankSegment(c, a, b, new Color("8d7a6c"), new Color("4d3e37"), stilts: i % 2 == 0);
-                else if (i % 2 == 0)
-                    DrawSteppingStone(c, a.Lerp(b, 0.5f));
+                {
+                    if (i % 6 == 0)
+                    {
+                        buf.DrawLine(x0, y0, x0, y0 + 5, Ink);
+                        buf.SetPixel(x0, y0 + 5, Foam);
+                    }
+
+                    buf.DrawThickLine(x0, y0, x1, y1, 3, Ink);
+                    buf.DrawThickLine(x0, y0, x1, y1, 2, (i / 2) % 2 == 0 ? (segUnlocked ? Rgba32.FromHex("9c8678") : Rgba32.FromHex("5a4e4b")) : (segUnlocked ? Rgba32.FromHex("b59e8d") : Rgba32.FromHex("6e625e")));
+                }
+                else if (i % 8 == 3)
+                {
+                    // Broken misty stone pillars toward 3-1 (no dotted line!).
+                    buf.FillEllipse(x0, y0 + 1, 3, 2, Ink);
+                    buf.FillRect(x0 - 2, y0 - 1, 5, 3, Rgba32.FromHex("585272"));
+                    buf.DrawLine(x0 - 2, y0 - 1, x0 + 2, y0 - 1, Rgba32.FromHex("837ba0"));
+                }
             }
 
-            // Pass 2: land road outer ink border (all segments before any fill so no joint cuts a cream line).
-            for (int i = 0; i < curve.Length - 1; i++)
+            // Pass 2: solid land road outline (clean unbroken border).
+            for (int i = 0; i < samples - 1; i++)
             {
-                if (!onLand[i]) continue;
-                c.DrawLine(curve[i], curve[i + 1], Palette.Ink, 23f, true);
-                c.DrawCircle(curve[i], 11.5f, Palette.Ink);
-                c.DrawCircle(curve[i + 1], 11.5f, Palette.Ink);
+                if (!onLand[i] || !onLand[i + 1]) continue;
+                buf.DrawThickLine(
+                    (int)MathF.Round(pts[i].X), (int)MathF.Round(pts[i].Y),
+                    (int)MathF.Round(pts[i + 1].X), (int)MathF.Round(pts[i + 1].Y),
+                    4, roadInk);
             }
 
-            // Pass 3: road edge shade.
-            for (int i = 0; i < curve.Length - 1; i++)
+            // Pass 3: solid road edge tone.
+            for (int i = 0; i < samples - 1; i++)
             {
-                if (!onLand[i]) continue;
-                c.DrawLine(curve[i], curve[i + 1], RoadShade, 17f, true);
-                c.DrawCircle(curve[i], 8.5f, RoadShade);
-                c.DrawCircle(curve[i + 1], 8.5f, RoadShade);
+                if (!onLand[i] || !onLand[i + 1]) continue;
+                buf.DrawThickLine(
+                    (int)MathF.Round(pts[i].X), (int)MathF.Round(pts[i].Y),
+                    (int)MathF.Round(pts[i + 1].X), (int)MathF.Round(pts[i + 1].Y),
+                    3, edgeCol);
             }
 
-            // Pass 4: smooth cream Mario path center.
-            for (int i = 0; i < curve.Length - 1; i++)
+            // Pass 4: solid cream road center (zero dots!).
+            for (int i = 0; i < samples - 1; i++)
             {
-                if (!onLand[i]) continue;
-                c.DrawLine(curve[i] + new Vector2(0f, -1.5f), curve[i + 1] + new Vector2(0f, -1.5f), RoadCream, 12.5f, true);
-                c.DrawCircle(curve[i] + new Vector2(0f, -1.5f), 6.25f, RoadCream);
-                c.DrawCircle(curve[i + 1] + new Vector2(0f, -1.5f), 6.25f, RoadCream);
+                if (!onLand[i] || !onLand[i + 1]) continue;
+                buf.DrawThickLine(
+                    (int)MathF.Round(pts[i].X), (int)MathF.Round(pts[i].Y),
+                    (int)MathF.Round(pts[i + 1].X), (int)MathF.Round(pts[i + 1].Y),
+                    2, fillCol);
             }
         }
     }
 
-    private static void DrawBridgePlankSegment(CanvasItem c, Vector2 a, Vector2 b, Color fill, Color dark, bool stilts)
+    // ================================================================= Inline pixel props
+
+    private static void DrawPixelLavaRiver(PixelBuffer buf, ReadOnlySpan<(int X, int Y)> pts)
     {
-        var dir = (b - a).Normalized();
-        var perp = new Vector2(-dir.Y, dir.X);
-        var mid = a.Lerp(b, 0.5f);
+        for (int i = 0; i < pts.Length - 1; i++)
+            buf.DrawThickLine(pts[i].X, pts[i].Y, pts[i + 1].X, pts[i + 1].Y, 2, Ink);
+        for (int i = 0; i < pts.Length - 1; i++)
+            buf.DrawThickLine(pts[i].X, pts[i].Y, pts[i + 1].X, pts[i + 1].Y, 1, Rgba32.FromHex("e64212"));
+        for (int i = 0; i < pts.Length - 1; i++)
+            buf.DrawLine(pts[i].X, pts[i].Y, pts[i + 1].X, pts[i + 1].Y, Rgba32.FromHex("ffb428"));
+    }
 
-        if (stilts)
+    private static void DrawPixelTentacle(PixelBuffer buf, int x0, int y0, int x1, int y1)
+    {
+        buf.DrawThickLine(x0, y0, x1, y1, 2, Ink);
+        buf.DrawThickLine(x0, y0, x1, y1, 1, Rgba32.FromHex("9b5cc7"));
+        buf.DrawLine(x0, y0, x1, y1, Rgba32.FromHex("be7ee8"));
+        buf.SetPixel((x0 + x1) / 2, (y0 + y1) / 2, Rgba32.FromHex("f2b8ff"));
+        buf.SetPixel(x1, y1, Rgba32.FromHex("f2b8ff"));
+    }
+
+    private static void DrawPixelTree(PixelBuffer buf, int x, int y)
+    {
+        var pal = new Dictionary<char, Rgba32>
         {
-            var s = mid + new Vector2(0f, 16f);
-            c.DrawLine(mid, s, Palette.Ink, 6f, true);
-            c.DrawLine(mid, s, dark, 3.6f, true);
-        }
-
-        Span<Vector2> plank =
+            ['K'] = Ink,
+            ['G'] = Rgba32.FromHex("2c8020"),
+            ['g'] = Rgba32.FromHex("42b432"),
+            ['L'] = Rgba32.FromHex("82e050"),
+            ['B'] = Rgba32.FromHex("784a22"),
+        };
+        ReadOnlySpan<string> rows =
         [
-            a - perp * 11f,
-            b - perp * 11f,
-            b + perp * 11f,
-            a + perp * 11f,
+            "...KKKK...",
+            "..KLLggK..",
+            ".KLggLggK.",
+            ".KggLgggK.",
+            "KggGgggGgK",
+            "KggggggggK",
+            "KGGGGGGGGK",
+            ".KKKBBKKK.",
+            "...KBBK...",
+            "...KKKK...",
         ];
-        c.SpanColoredPolygon(plank, fill);
-        Toon.Closed(c, plank, Palette.Ink, 2.2f);
-        // Side rail notch.
-        c.DrawLine(a + perp * 9f, b + perp * 9f, dark, 2.2f, true);
+        buf.DrawSpritePattern(x, y, rows, pal);
     }
 
-    private static void DrawSteppingStone(CanvasItem c, Vector2 p)
+    private static void DrawPixelPalm(PixelBuffer buf, int x, int y)
     {
-        Toon.GroundShadow(c, p + new Vector2(0f, 12f), 14f, 0.3f);
-        Toon.ShadedEllipse(c, p + new Vector2(0f, 5f), new Vector2(14f, 8f), new Color("48445c"), 2.0f, shade: 0.25f);
-        Toon.ShadedEllipse(c, p, new Vector2(13f, 7f), new Color("746f8e"), 2.0f, shade: 0.15f);
-    }
-
-    // ================================================================= Mini props
-
-    private static void DrawRoundTree(CanvasItem c, Vector2 p, float r, int seed)
-    {
-        Toon.GroundShadow(c, p + new Vector2(0f, r * 0.45f), r * 0.85f, 0.26f);
-        Toon.Rect(c, new Rect2(p + new Vector2(-r * 0.2f, -r * 0.1f), new Vector2(r * 0.4f, r * 0.62f)), Palette.WoodDark, 2.0f);
-        Color main = seed % 2 == 0 ? new Color("3f8f34") : new Color("4ca63b");
-        Color shade = main.Darkened(0.26f);
-        Color hi = main.Lightened(0.28f);
-        Toon.OrganicLeafSpray(c, p + new Vector2(0f, -r * 0.45f), r * 0.96f, r * 0.82f, 0f, main, shade, Palette.Ink, seed * 7);
-        c.DrawCircle(p + new Vector2(-r * 0.28f, -r * 0.72f), r * 0.26f, hi with { A = 0.75f });
-    }
-
-    private static void DrawPalmTree(CanvasItem c, Vector2 root, float scale, int leanDir)
-    {
-        Toon.GroundShadow(c, root + new Vector2(leanDir * 6f * scale, 4f * scale), 18f * scale, 0.24f);
-        var mid = root + new Vector2(leanDir * 12f * scale, -22f * scale);
-        var top = root + new Vector2(leanDir * 20f * scale, -44f * scale);
-        Toon.TaperedStroke(c, [root, mid, top], 8.5f * scale, 4.5f * scale, Palette.Wood, null, Palette.WoodDark, 2.0f);
-        c.DrawCircle(top + new Vector2(-3f * scale, 3f * scale), 3.6f * scale, Palette.WoodDark);
-        c.DrawCircle(top + new Vector2(3f * scale, 4f * scale), 3.6f * scale, Palette.WoodDark);
-
-        for (int i = 0; i < 6; i++)
+        var pal = new Dictionary<char, Rgba32>
         {
-            float a = Mathf.Tau * i / 6f + 0.25f;
-            var tip = top + new Vector2(Mathf.Cos(a) * 26f * scale, Mathf.Sin(a) * 14f * scale + 5f * scale);
-            var side = new Vector2(-Mathf.Sin(a), Mathf.Cos(a)) * 6f * scale;
-            var m = top.Lerp(tip, 0.52f) + new Vector2(0f, -4f * scale);
-            Toon.Poly(c, [top, m + side, tip, m - side], i % 2 == 0 ? Palette.Lettuce : new Color("4da83a"), 1.6f);
-        }
-    }
-
-    private static void DrawMiniTentacle(CanvasItem c, Vector2 p0, Vector2 p1, Vector2 p2, float w0, float w1)
-    {
-        Span<Vector2> spine = stackalloc Vector2[9];
-        Toon.Quadratic(spine, new NVec(p0.X, p0.Y), new NVec(p1.X, p1.Y), new NVec(p2.X, p2.Y));
-        Toon.TaperedStroke(c, spine, w0, w1, Palette.Octopus, Palette.Octopus.Lightened(0.22f), Palette.OctopusDark, 2.2f);
-        for (int i = 2; i < spine.Length - 1; i += 2)
-            c.DrawCircle(spine[i] + new Vector2(-2.2f, 0f), 2.2f, Palette.Sucker);
-    }
-
-    private static void DrawMiniChomper(CanvasItem c, Vector2 p)
-    {
-        Toon.Stroke(c, p + new Vector2(0f, 10f), p + new Vector2(0f, -8f), 6f, Palette.PlantDark, 1.8f);
-        Toon.Ellipse(c, p + new Vector2(0f, -15f), new Vector2(15f, 11f), Palette.Plant, 2.2f);
-        Toon.Poly(c, [p + new Vector2(-12f, -18f), p + new Vector2(12f, -24f), p + new Vector2(10f, -12f)], Palette.Mouth, 1.6f);
-        c.DrawCircle(p + new Vector2(-3f, -18f), 2f, Palette.White);
-        c.DrawCircle(p + new Vector2(4f, -19f), 2f, Palette.White);
-    }
-
-    private static void DrawLilyPad(CanvasItem c, Vector2 p, float r, float rot)
-    {
-        Span<Vector2> pts = stackalloc Vector2[14];
-        pts[0] = p;
-        for (int i = 1; i < pts.Length; i++)
-        {
-            float a = rot + 0.35f + (Mathf.Tau - 0.7f) * (i - 1) / (pts.Length - 2);
-            pts[i] = p + new Vector2(Mathf.Cos(a) * r, Mathf.Sin(a) * r * 0.72f);
-        }
-
-        Toon.Poly(c, pts, Palette.MossLush, 1.6f);
-    }
-
-    private static void DrawMiniTnt(CanvasItem c, Vector2 p, float scale)
-    {
-        float s = 22f * scale;
-        Toon.GroundShadow(c, p + new Vector2(0f, s * 0.55f), s * 0.65f, 0.28f);
-        var r = new Rect2(p - new Vector2(s * 0.5f, s * 0.5f), new Vector2(s, s));
-        Toon.Rect(c, r, Palette.TntRed, 2.0f);
-        c.DrawRect(new Rect2(r.Position.X, r.Position.Y + s * 0.28f, s, s * 0.44f), Palette.Crate);
-        Toon.Text(c, p + new Vector2(0f, 4f * scale), "TNT", (int)(9 * scale), Palette.Ink, 0, HorizontalAlignment.Center, s + 10f);
-    }
-
-    private static void DrawObsidianRock(CanvasItem c, Vector2 p, float scale)
-    {
-        Toon.GroundShadow(c, p + new Vector2(0f, 8f * scale), 18f * scale, 0.32f);
-        Toon.Poly(c,
+            ['K'] = Ink,
+            ['g'] = Rgba32.FromHex("54bc3c"),
+            ['L'] = Rgba32.FromHex("90e45c"),
+            ['B'] = Rgba32.FromHex("a8723f"),
+            ['D'] = Rgba32.FromHex("6e4420"),
+        };
+        ReadOnlySpan<string> rows =
         [
-            p + new Vector2(-16f * scale, 6f * scale),
-            p + new Vector2(-10f * scale, -14f * scale),
-            p + new Vector2(4f * scale, -18f * scale),
-            p + new Vector2(16f * scale, -4f * scale),
-            p + new Vector2(14f * scale, 8f * scale),
-        ], Palette.HellRock, 2.0f);
-        c.DrawLine(p + new Vector2(-8f * scale, -10f * scale), p + new Vector2(3f * scale, -14f * scale), Palette.HellRockLight, 2.2f, true);
+            ".KK..KK..KK.",
+            "KLLKKLLKKggK",
+            ".KggKDDKggK.",
+            "..K.KBBK.K..",
+            "....KBBK....",
+            "...KBBK.....",
+            "...KBBK.....",
+            "...KBBK.....",
+            "..KBBBBK....",
+            "..KKKKKK....",
+        ];
+        buf.DrawSpritePattern(x - 6, y - 9, rows, pal);
     }
 
-    private static void DrawMiniCrater(CanvasItem c, Vector2 p, float rx)
+    private static void DrawPixelFort(PixelBuffer buf, int x, int y)
     {
-        Toon.Ellipse(c, p, new Vector2(rx, rx * 0.58f), Palette.HellRockDark, 2.0f);
-        Toon.Ellipse(c, p + new Vector2(0f, 1f), new Vector2(rx * 0.6f, rx * 0.34f), Palette.LavaMid, 0f);
+        var pal = new Dictionary<char, Rgba32>
+        {
+            ['K'] = Ink,
+            ['S'] = Rgba32.FromHex("9c968a"),
+            ['L'] = Rgba32.FromHex("bfb8ac"),
+            ['D'] = Rgba32.FromHex("6e685e"),
+        };
+        ReadOnlySpan<string> rows =
+        [
+            "KKK..KKK..KKK",
+            "KLK..KLK..KLK",
+            "KSSKKSSSKKSSK",
+            "KSSSSSSSSSSSK",
+            "KSSDKKKKKDSSK",
+            "KSSDKKKKKDSSK",
+            "KSSDKKKKKDSSK",
+            "KKKKKKKKKKKKK",
+        ];
+        buf.DrawSpritePattern(x, y, rows, pal);
     }
 
-    private static void DrawDeadTree(CanvasItem c, Vector2 p, float scale)
+    private static void DrawPixelChomper(PixelBuffer buf, int x, int y)
     {
-        var ink = new Color("2a263b");
-        Toon.TaperedStroke(c, [p, p + new Vector2(-2f * scale, -16f * scale), p + new Vector2(2f * scale, -32f * scale)], 6f * scale, 2.5f * scale, ink, null, null, 0f);
-        c.DrawLine(p + new Vector2(0f, -18f * scale), p + new Vector2(-12f * scale, -28f * scale), ink, 2.8f * scale, true);
-        c.DrawLine(p + new Vector2(1f, -22f * scale), p + new Vector2(13f * scale, -34f * scale), ink, 2.4f * scale, true);
+        var pal = new Dictionary<char, Rgba32>
+        {
+            ['K'] = Ink,
+            ['G'] = Rgba32.FromHex("5dbb3f"),
+            ['L'] = Rgba32.FromHex("9be862"),
+            ['R'] = Rgba32.FromHex("d8243a"),
+            ['W'] = White,
+        };
+        ReadOnlySpan<string> rows =
+        [
+            ".KKK.",
+            "KLGGK",
+            "KWRWK",
+            "KGGGK",
+            ".KGK.",
+            ".KGK.",
+        ];
+        buf.DrawSpritePattern(x, y, rows, pal);
     }
 
-    private static void DrawRegionPlaque(CanvasItem c, Vector2 center, string text, Color fill, float width)
+    private static void DrawPixelTnt(PixelBuffer buf, int x, int y)
     {
-        var r = new Rect2(center.X - width * 0.5f, center.Y - 19f, width, 34f);
-        c.DrawRect(new Rect2(r.Position + new Vector2(0f, 4f), r.Size), new Color("0f2230") with { A = 0.45f });
-        Toon.Rect(c, r, new Color("241f1c") with { A = 0.88f }, 2.6f);
-        c.DrawRect(r.Grow(-3.5f), fill with { A = 0.32f }, false, 1.4f);
-        Toon.Text(c, new Vector2(center.X, center.Y + 6f), text, 19, fill, 3, HorizontalAlignment.Center, width - 12f);
+        var pal = new Dictionary<char, Rgba32>
+        {
+            ['K'] = Ink,
+            ['R'] = Rgba32.FromHex("d7262e"),
+            ['C'] = Rgba32.FromHex("e8c488"),
+        };
+        ReadOnlySpan<string> rows =
+        [
+            "KKKKKK",
+            "KRRRRK",
+            "KCCCCK",
+            "KRRRRK",
+            "KKKKKK",
+        ];
+        buf.DrawSpritePattern(x, y, rows, pal);
     }
 
-    private static Vector2[] ToGodot(NVec[] src)
+    private static void DrawPixelRock(PixelBuffer buf, int x, int y)
     {
-        var dst = new Vector2[src.Length];
-        for (int i = 0; i < src.Length; i++) dst[i] = new Vector2(src[i].X, src[i].Y);
-        return dst;
+        var pal = new Dictionary<char, Rgba32>
+        {
+            ['K'] = Ink,
+            ['D'] = Rgba32.FromHex("3b2929"),
+            ['M'] = Rgba32.FromHex("5d403d"),
+            ['L'] = Rgba32.FromHex("825c54"),
+        };
+        ReadOnlySpan<string> rows =
+        [
+            "..KKK..",
+            ".KLLMK.",
+            "KLMMMDK",
+            "KMMMMDK",
+            "KKKKKKK",
+        ];
+        buf.DrawSpritePattern(x, y, rows, pal);
+    }
+
+    private static void DrawPixelDeadTree(PixelBuffer buf, int x, int y)
+    {
+        var c = Rgba32.FromHex("2c273d");
+        buf.DrawLine(x, y, x, y - 8, c);
+        buf.DrawLine(x, y - 4, x - 3, y - 7, c);
+        buf.DrawLine(x, y - 5, x + 3, y - 8, c);
+        buf.SetPixel(x - 1, y - 9, c);
+        buf.SetPixel(x + 1, y - 9, c);
+    }
+
+    // ================================================================= Animated pixel sprites
+
+    public static WorldMapPixelSprites BuildSprites() => new(
+        EddyFrames: [BuildEddyFrame(hop: false), BuildEddyFrame(hop: true)],
+        BossCatFrames: [BuildBossCatFrame(sparkAlt: false), BuildBossCatFrame(sparkAlt: true)],
+        PadGold: BuildPad(Rgba32.FromHex("ffd23f"), Rgba32.FromHex("fff09e"), Rgba32.FromHex("b87b12")),
+        PadRed: BuildPad(Rgba32.FromHex("ff7828"), Rgba32.FromHex("ffbf69"), Rgba32.FromHex("9e3410")),
+        PadLocked: BuildPad(Rgba32.FromHex("787074"), Rgba32.FromHex("9c9498"), Rgba32.FromHex("453f42")),
+        PadMystery: BuildPad(Rgba32.FromHex("8e88a6"), Rgba32.FromHex("b8b2cf"), Rgba32.FromHex("4d4864")),
+        FlagGold: [BuildFlag(Rgba32.FromHex("ffd23f"), Rgba32.FromHex("d69610"), false), BuildFlag(Rgba32.FromHex("ffd23f"), Rgba32.FromHex("d69610"), true)],
+        FlagRed: [BuildFlag(Rgba32.FromHex("e83232"), Rgba32.FromHex("a01b1b"), false), BuildFlag(Rgba32.FromHex("e83232"), Rgba32.FromHex("a01b1b"), true)],
+        Padlock: BuildPadlock(),
+        Cloud: BuildCloud(),
+        IconTaco: BuildIconTaco(),
+        IconDefuse: BuildIconDefuse(),
+        IconKitten: BuildIconKitten());
+
+    private static ImageTexture BuildEddyFrame(bool hop)
+    {
+        var pal = new Dictionary<char, Rgba32>
+        {
+            ['H'] = Rgba32.FromHex("e5b737"),
+            ['h'] = Rgba32.FromHex("fff09e"),
+            ['N'] = Rgba32.FromHex("f4ecd6"),
+            ['S'] = Rgba32.FromHex("f6cf9e"),
+            ['P'] = Rgba32.FromHex("ee8a84"),
+            ['W'] = White,
+            ['K'] = Ink,
+            ['T'] = Rgba32.FromHex("7b3fa0"),
+            ['t'] = Rgba32.FromHex("5a2c78"),
+            ['G'] = Rgba32.FromHex("ffd23f"),
+            ['L'] = Rgba32.FromHex("9a6332"),
+            ['B'] = Rgba32.FromHex("7a4a24"),
+            ['F'] = Rgba32.FromHex("e8dcc2"),
+            ['b'] = Rgba32.FromHex("8c5a2b"),
+        };
+        ReadOnlySpan<string> rows0 =
+        [
+            "N.............N.",
+            "NN..hhhhhH...NN.",
+            ".NN.hHHHHH..NN..",
+            "..HHHHHHHHHHH...",
+            "..HHSSSSSSSHH.bb",
+            "..SSKWKSSKWKSbbb",
+            "..SSKKKSSKKKSbb.",
+            "..SSPSSSSSSPSb..",
+            "...SSSKKKSSSbb..",
+            "...TTTTTTTTTb...",
+            "..tTTTTTTTTTt...",
+            "..LLLLGGGLLLL...",
+            "...TTTTTTTTT....",
+            "...tTT...TTt....",
+            "...FFF...FFF....",
+            "...BBB...BBB....",
+            "...BBB...BBB....",
+        ];
+        ReadOnlySpan<string> rows1 =
+        [
+            "N.............N.",
+            "NN..hhhhhH...NN.",
+            ".NN.hHHHHH..NN..",
+            "..HHHHHHHHHHH.bb",
+            "..HHSSSSSSSHHbbb",
+            "..SSKWKSSKWKSbb.",
+            "..SSKKKSSKKKSb..",
+            "..SSPSSSSSSPSb..",
+            "...SSSKKKSSSbb..",
+            "...TTTTTTTTTb...",
+            "..tTTTTTTTTTt...",
+            "..LLLLGGGLLLL...",
+            "...TTTTTTTTT....",
+            "..tTT....TTt....",
+            "..FFF....FFF....",
+            "..BBB....BBB....",
+            "................",
+        ];
+        var buf = new PixelBuffer(18, 19);
+        buf.DrawSpritePattern(1, 1, hop ? rows1 : rows0, pal);
+        buf.ApplyOutline(Ink);
+        return ToTexture(buf);
+    }
+
+    private static ImageTexture BuildBossCatFrame(bool sparkAlt)
+    {
+        var pal = new Dictionary<char, Rgba32>
+        {
+            ['P'] = Rgba32.FromHex("7a5cc4"),
+            ['p'] = Rgba32.FromHex("5a3f9a"),
+            ['L'] = Rgba32.FromHex("ad99e0"),
+            ['W'] = White,
+            ['K'] = Ink,
+            ['R'] = Rgba32.FromHex("e03030"),
+            ['F'] = Rgba32.FromHex("d9b98a"),
+            ['Y'] = Rgba32.FromHex("fff2a0"),
+            ['O'] = Rgba32.FromHex("ff7b1c"),
+        };
+        ReadOnlySpan<string> rows0 =
+        [
+            ".......O.Y......",
+            "......YOOOY.....",
+            ".......F........",
+            "..PP...F...PP...",
+            "..PPP.PPP.PPP...",
+            ".PPLPPPPPPPPPP..",
+            ".PPPPPPPPPPPPP..",
+            ".PPWWPPPPPPWWP..",
+            ".PPWKPPPPPPWKP..",
+            ".PPPPPPPPPPPPP..",
+            ".RRRRRRRRRRRRR..",
+            ".pPPPPPPPPPPPp..",
+            "..pPPPPPPPPPp...",
+            "...pPP...PPp....",
+        ];
+        ReadOnlySpan<string> rows1 =
+        [
+            "......Y.O.Y.....",
+            ".......OOO......",
+            ".......F........",
+            "..PP...F...PP...",
+            "..PPP.PPP.PPP...",
+            ".PPLPPPPPPPPPP..",
+            ".PPPPPPPPPPPPP..",
+            ".PPWWPPPPPPWWP..",
+            ".PPKWPPPPPPKWP..",
+            ".PPPPPPPPPPPPP..",
+            ".RRRRRRRRRRRRR..",
+            ".pPPPPPPPPPPPp..",
+            "..pPPPPPPPPPp...",
+            "...pPP...PPp....",
+        ];
+        var buf = new PixelBuffer(17, 16);
+        buf.DrawSpritePattern(1, 1, sparkAlt ? rows1 : rows0, pal);
+        buf.ApplyOutline(Ink);
+        return ToTexture(buf);
+    }
+
+    private static ImageTexture BuildPad(Rgba32 top, Rgba32 hi, Rgba32 side)
+    {
+        var buf = new PixelBuffer(24, 15);
+        buf.FillEllipse(12, 9, 10, 5, Ink);
+        buf.FillEllipse(12, 8, 9, 4, side);
+        buf.FillEllipse(12, 6, 10, 5, Ink);
+        buf.FillEllipse(12, 6, 9, 4, top);
+        buf.FillEllipse(11, 5, 6, 2, hi);
+        return ToTexture(buf);
+    }
+
+    private static ImageTexture BuildFlag(Rgba32 fill, Rgba32 shade, bool waveAlt)
+    {
+        var pal = new Dictionary<char, Rgba32>
+        {
+            ['P'] = Rgba32.FromHex("8c5a2b"),
+            ['G'] = Rgba32.FromHex("ffd23f"),
+            ['F'] = fill,
+            ['S'] = shade,
+        };
+        ReadOnlySpan<string> rows0 =
+        [
+            ".G..........",
+            ".PFF........",
+            ".PFFFFF.....",
+            ".PFFFFFFF...",
+            ".PSSSSSS....",
+            ".PSSS.......",
+            ".P..........",
+            ".P..........",
+            ".P..........",
+            ".P..........",
+            ".P..........",
+            ".P..........",
+            ".P..........",
+            ".P..........",
+            ".P..........",
+            ".P..........",
+        ];
+        ReadOnlySpan<string> rows1 =
+        [
+            ".G..........",
+            ".PFFFF......",
+            ".PFFFFFFF...",
+            ".PSSSSFFFF..",
+            ".PSSSSSS....",
+            ".PS.........",
+            ".P..........",
+            ".P..........",
+            ".P..........",
+            ".P..........",
+            ".P..........",
+            ".P..........",
+            ".P..........",
+            ".P..........",
+            ".P..........",
+            ".P..........",
+        ];
+        var buf = new PixelBuffer(14, 18);
+        buf.DrawSpritePattern(1, 1, waveAlt ? rows1 : rows0, pal);
+        buf.ApplyOutline(Ink);
+        return ToTexture(buf);
+    }
+
+    private static ImageTexture BuildPadlock()
+    {
+        var pal = new Dictionary<char, Rgba32>
+        {
+            ['M'] = Rgba32.FromHex("c8ccd4"),
+            ['D'] = Rgba32.FromHex("888c96"),
+            ['K'] = Ink,
+        };
+        ReadOnlySpan<string> rows =
+        [
+            "..MMMM..",
+            ".M....M.",
+            ".M....M.",
+            "MMMMMMMM",
+            "MDMMMMDM",
+            "MDMKKMDM",
+            "MDMKKMDM",
+            "MDDDDDDM",
+        ];
+        var buf = new PixelBuffer(10, 10);
+        buf.DrawSpritePattern(1, 1, rows, pal);
+        buf.ApplyOutline(Ink);
+        return ToTexture(buf);
+    }
+
+    private static ImageTexture BuildCloud()
+    {
+        var pal = new Dictionary<char, Rgba32>
+        {
+            ['W'] = Rgba32.FromHex("f8f5ff"),
+            ['L'] = Rgba32.FromHex("dfd8f2"),
+            ['S'] = Rgba32.FromHex("b6aed0"),
+        };
+        ReadOnlySpan<string> rows =
+        [
+            "..........WWWWWW............",
+            "........WWWWWWWWWW..........",
+            "...WWWWWWWWWWWWWWWWWW.......",
+            "..WWWWWWWWWWWWWWWWWWWWWW....",
+            ".WWWWWWWWWWWWWWWWWWWWWWWW...",
+            "WWWWWWWWWWWWWWWWWWWWWWWWWW..",
+            "WWLLLLWWWWWWLLLLWWWWWWLLLLW.",
+            "LLLLLLLLLLLLLLLLLLLLLLLLLLL.",
+            ".SSSSSSSSSSSSSSSSSSSSSSSSS..",
+            "...SSSSSSS...SSSSS...SSSS...",
+        ];
+        var buf = new PixelBuffer(30, 12);
+        buf.DrawSpritePattern(1, 1, rows, pal);
+        buf.ApplyOutline(Rgba32.FromHex("4b4466"));
+        return ToTexture(buf);
+    }
+
+    private static ImageTexture BuildIconTaco()
+    {
+        var pal = new Dictionary<char, Rgba32>
+        {
+            ['Y'] = Rgba32.FromHex("f2b84b"),
+            ['L'] = Rgba32.FromHex("ffd86b"),
+            ['G'] = Rgba32.FromHex("6cc644"),
+            ['R'] = Rgba32.FromHex("d83a2e"),
+        };
+        ReadOnlySpan<string> rows =
+        [
+            "..GGGGGR..",
+            ".GLLLLLLG.",
+            "LYYYYYYYYL",
+            "YYYYYYYYYY",
+            "YYYYYYYYYY",
+        ];
+        var buf = new PixelBuffer(12, 7);
+        buf.DrawSpritePattern(1, 1, rows, pal);
+        buf.ApplyOutline(Ink);
+        return ToTexture(buf);
+    }
+
+    private static ImageTexture BuildIconDefuse()
+    {
+        var pal = new Dictionary<char, Rgba32>
+        {
+            ['M'] = Rgba32.FromHex("d0d4dc"),
+            ['R'] = Rgba32.FromHex("e03030"),
+        };
+        ReadOnlySpan<string> rows =
+        [
+            "..M..M..",
+            "..M..M..",
+            "...MM...",
+            "..R..R..",
+            ".R....R.",
+            "RR....RR",
+        ];
+        var buf = new PixelBuffer(10, 8);
+        buf.DrawSpritePattern(1, 1, rows, pal);
+        buf.ApplyOutline(Ink);
+        return ToTexture(buf);
+    }
+
+    private static ImageTexture BuildIconKitten()
+    {
+        var pal = new Dictionary<char, Rgba32>
+        {
+            ['G'] = Rgba32.FromHex("ffd23f"),
+            ['L'] = Rgba32.FromHex("fff09e"),
+            ['K'] = Ink,
+        };
+        ReadOnlySpan<string> rows =
+        [
+            "G.....G",
+            "GG...GG",
+            "GGLGGGL",
+            "GKGGGKG",
+            "GGGGGGG",
+            ".GGGGG.",
+        ];
+        var buf = new PixelBuffer(9, 8);
+        buf.DrawSpritePattern(1, 1, rows, pal);
+        buf.ApplyOutline(Ink);
+        return ToTexture(buf);
+    }
+
+    private static ImageTexture ToTexture(PixelBuffer buf)
+    {
+        var img = Image.CreateFromData(buf.Width, buf.Height, false, Image.Format.Rgba8, buf.Bytes);
+        return ImageTexture.CreateFromImage(img);
     }
 }

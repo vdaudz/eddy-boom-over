@@ -12,3 +12,10 @@
 - [x] Tests unitaires (`WM08_…` à `WM10_…`) → tests verts
 - [x] Rendu statique (`WorldMapArt`) & carte précuite/animée (`WorldMapNode` + `--mapshot` dans `GameApp`)
 - [x] Vérification `dotnet test`, `dotnet build`, `--selftest` et inspection visuelle `--mapshot`
+
+## Révision 3 — Esthétique pixel rétro 16-bit & suppression des pointillés
+- [x] Spec mise à jour (`WM-11`, `WM-12`)
+- [x] Moteur pixel pur C# (`PixelBuffer`) + test `WM12_…`
+- [x] Générateur pixel-art `480×270` (`WorldMapArt`) sans pointillés + sprites pixel
+- [x] Rendu `WorldMapNode` filtré `Nearest`, sans `DrawDynamicRoutes`, cadres UI rétro
+- [x] Vérification `dotnet test`, `dotnet build`, `--selftest` et captures visuelles `--mapshot`
