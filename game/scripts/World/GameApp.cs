@@ -1,12 +1,14 @@
 using EddyBoomOver.Core.Level;
 using EddyBoomOver.Core.Progress;
+using EddyBoomOver.Core.Tips;
+using EddyBoomOver.Game.Dev;
 using EddyBoomOver.Game.UI;
 using Godot;
 
 namespace EddyBoomOver.Game.World;
 
 /// <summary>
-/// Root scene orchestrator (spec 012): manages WorldProgress persistence, switches between
+/// Root scene orchestrator (spec 012): manages WorldProgress persistence, opens on the TitleNode (spec 020), switches between
 /// the WorldMapNode and GameWorld instances, and keeps full CLI compatibility (--selftest, --level=2-1, etc.).
 /// </summary>
 public partial class GameApp : Node
@@ -16,7 +18,13 @@ public partial class GameApp : Node
     private Node? _current;
     private string _lastLevelId = LevelCatalog.SwampId;
 
+    /// <summary>Screen on display: title, map or level.</summary>
+    public Node? Current => _current;
+
     public WorldProgress Progress { get; private set; } = null!;
+
+    /// <summary>Tips already read, across levels and game overs; never saved: a new launch starts over (AS-05).</summary>
+    public HashSet<TipSubject> SeenTips { get; } = new();
 
     public override void _Ready()
     {
@@ -25,22 +33,25 @@ public partial class GameApp : Node
         bool unlockAll = args.Contains("--unlock-all");
         Progress = LoadProgress(unlockAll);
 
-        if (ShouldLaunchDirect(args, out var directLevel))
+        if (args.Any(a => a.StartsWith("--mapshot=")))
+        {
+            ShowMap();
+        }
+        else if (ShouldLaunchDirect(args, out var directLevel))
         {
             LaunchLevel(directLevel);
         }
         else
         {
-            ShowMap();
+            SwapScene(new TitleNode(ShowMap));
+            var shots = args.FirstOrDefault(a => a.StartsWith("--introshots="));
+            if (shots is not null || args.Contains("--selftest")) AddChild(new TitleDirector(this, shots?.Split('=', 2)[1]));
         }
     }
 
     private static bool ShouldLaunchDirect(string[] args, out string levelId)
     {
         levelId = LevelCatalog.SwampId;
-        if (args.Any(a => a.StartsWith("--mapshot=")))
-            return false;
-
         if (args.Contains("--selftest-hell"))
         {
             levelId = LevelCatalog.HellId;
@@ -53,11 +64,11 @@ public partial class GameApp : Node
             return true;
         }
 
-        return args.Contains("--selftest")
-               || args.Contains("--demo")
+        // --selftest alone goes through the title screen first (TI-07).
+        return args.Contains("--demo")
                || args.Contains("--magicreel")
                || args.Contains("--perfdiag")
-               || args.Any(a => a.StartsWith("--screenshots=") || a.StartsWith("--fxshots=") || a.StartsWith("--magicshots=") || a.StartsWith("--charshots=") || a.StartsWith("--perfbench"));
+               || args.Any(a => a.StartsWith("--screenshots=") || a.StartsWith("--fxshots=") || a.StartsWith("--magicshots=") || a.StartsWith("--charshots=") || a.StartsWith("--tipshots=") || a.StartsWith("--perfbench"));
     }
 
     public void ShowMap()

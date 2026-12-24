@@ -117,6 +117,7 @@ public partial class GameWorld : Node2D
 		_camera.Position = CameraLogic.Position.ToGodot();
 
 		AddChild(new SwampAtmosphereLayer(Layout.Theme));
+		SetupTips();
 		AddChild(new Hud(this));
 		AddChild(new GameFlow(this));
 		DevDirector.AttachIfRequested(this);
@@ -208,6 +209,7 @@ public partial class GameWorld : Node2D
 		if (IsComplete) CompleteFor += dt;
 		Progress.Update(Player.Feet.X);
 		UpdateCamera(dt);
+		UpdateTips(dt, !Lives.IsDead && !IsComplete);
 	}
 
 	// ---------------------------------------------------------------- player actions
