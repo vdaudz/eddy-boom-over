@@ -1,8 +1,10 @@
+using EddyBoomOver.Core.Audio;
 using EddyBoomOver.Core.Combat;
 using EddyBoomOver.Core.Enemies;
 using EddyBoomOver.Core.Level;
 using EddyBoomOver.Core.Magic;
 using EddyBoomOver.Game.Actors;
+using EddyBoomOver.Game.Audio;
 using EddyBoomOver.Game.Render;
 using Godot;
 using Aabb = EddyBoomOver.Core.Geometry.Aabb;
@@ -25,6 +27,7 @@ public partial class GameWorld
             if (grenadier.Tick(dt, playerFeet, alive, !grenade.Model.IsLive) != GrenadierEvent.Throw) continue;
             grenade.Throw(grenadier.Model.Hand, grenadier.Model.LaunchVelocity(playerFeet));
             Comic(grenadier.Position + new Vector2(0f, -170f), "BLORK !", grenadier.Skin.Lightened(0.3f), 38);
+            AudioManager.Sfx(SfxId.GrenadeThrow);
         }
     }
 
@@ -35,6 +38,7 @@ public partial class GameWorld
             if (g.Model.State != GrenadeState.Live || !box.Overlaps(g.Model.Bounds) || !swing.RegisterHit(g.Id)) continue;
             g.Bat(Player.Facing, AimAssist(g.Model.Position, Player.Facing));
             Comic(g.GlobalPosition + new Vector2(0f, -60f), "POC !", Palette.Explosion, 54);
+            AudioManager.Sfx(SfxId.BatWhack);
             _fx.Impact(g.GlobalPosition, new Vector2(Player.Facing, -0.5f), Palette.SparkHot, 1.1f);
             Shake(0.45f, 0.07f);
         }
@@ -44,6 +48,7 @@ public partial class GameWorld
             if (!g.Model.IsActive || !box.Overlaps(g.Model.Bounds) || !swing.RegisterHit(g.Id)) continue;
             g.Model.Stun();
             Comic(g.Position + new Vector2(0f, -150f), "BOÏNK !", Palette.White, 48);
+            AudioManager.Sfx(SfxId.BatBonk);
             _fx.Impact(g.Position + new Vector2(-Player.Facing * 26f, -60f), new Vector2(Player.Facing, -0.6f), g.Skin, 1f);
             Shake(0.4f, 0.06f);
         }
@@ -70,7 +75,11 @@ public partial class GameWorld
             bool wet = false;
             foreach (var pit in Layout.ToxicPits) wet |= pit.Rect.Contains(g.Model.Position);
             if (!wet && g.Model.Position.Y <= Layout.KillY) continue;
-            if (wet) Splash(g.GlobalPosition, 10);
+            if (wet)
+            {
+                Splash(g.GlobalPosition, 10);
+                AudioManager.Sfx(SfxId.Splash);
+            }
             g.Clear();
         }
     }
@@ -99,6 +108,7 @@ public partial class GameWorld
                     if (!e.Model.IsActive || !blast.Hits(e.Model.Bounds)) continue;
                     Tally.RegisterReturn();
                     Comic(e.Position + new Vector2(0f, -210f), "RETOUR À L'ENVOYEUR !", Palette.Gold, 46);
+                    AudioManager.Sfx(SfxId.ReturnToSender);
                 }
             }
 

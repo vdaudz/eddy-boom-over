@@ -1,9 +1,11 @@
+using EddyBoomOver.Core.Audio;
 using EddyBoomOver.Core.Enemies;
 using EddyBoomOver.Core.Level;
 using EddyBoomOver.Core.Magic;
 using EddyBoomOver.Core.Progress;
 using EddyBoomOver.Core.Tips;
 using EddyBoomOver.Game.Actors;
+using EddyBoomOver.Game.Audio;
 using EddyBoomOver.Game.Input;
 using EddyBoomOver.Game.World;
 using Godot;
@@ -114,6 +116,8 @@ public partial class DevDirector
         Check("AS-05 tips remembered in the next level", _w.Tips.HasSeen(TipSubject.BombCat));
         CheckBakedDecorAndSprites();
         await CheckActorClock();
+        Check("AU-08 beach reggae music playing", AudioManager.Instance?.CurrentTrack == MusicTrackId.Beach && AudioManager.Instance.IsMusicPlaying,
+            $"track={AudioManager.Instance?.CurrentTrack} playing={AudioManager.Instance?.IsMusicPlaying}");
 
         // Return to sender: wait for a grenade within reach and bat it back.
         var g0 = Grenadier(0);

@@ -42,5 +42,6 @@ Chaque feature du jeu naît d'une **spec** avant d'avoir du code. Le cycle :
 | 019 | [Personnages : matières peintes & animations fluides](019-character-polish/spec.md) | CP | ✅ démo |
 | 020 | [Intro & écran-titre](020-title-intro/spec.md) | TI | ✅ démo |
 | 021 | [Astuces à la première rencontre](021-first-encounter-tips/spec.md) | AS | ✅ démo |
+| 022 | [Audio : effets sonores & musiques par niveau](022-audio/spec.md) | AU | ✅ démo |
 
-Prochaines specs suggérées : 022 audio/SFX, 023 boss Gueule-Plante (1-B).
+Prochaines specs suggérées : 023 boss Gueule-Plante (1-B).

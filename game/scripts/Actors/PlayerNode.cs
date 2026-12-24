@@ -1,3 +1,4 @@
+using EddyBoomOver.Core.Audio;
 using EddyBoomOver.Core.Combat;
 using EddyBoomOver.Core.Geometry;
 using Aabb = EddyBoomOver.Core.Geometry.Aabb;
@@ -5,6 +6,7 @@ using EddyBoomOver.Core.Input;
 using EddyBoomOver.Core.Magic;
 using EddyBoomOver.Core.Player;
 using EddyBoomOver.Core.Progress;
+using EddyBoomOver.Game.Audio;
 using EddyBoomOver.Game.Render;
 using EddyBoomOver.Game.World;
 using EddyBoomOver.Game.Input;
@@ -92,18 +94,27 @@ public partial class PlayerNode : CharacterBody2D
         if (_defuseTimer > 0f) _defuseTimer -= dt;
         Motor.IsFrozen = IsDefusing || IsLocked;
 
-        if (input.AttackPressed && Magic.CanSwing && !Motor.IsFrozen && !Motor.IsClimbing && Swing.TryStart()) Visual.OnSwing();
+        if (input.AttackPressed && Magic.CanSwing && !Motor.IsFrozen && !Motor.IsClimbing && Swing.TryStart())
+        {
+            Visual.OnSwing();
+            AudioManager.Sfx(SfxId.BatSwing);
+        }
         Swing.Update(dt);
         DefuseRequested = input.DefusePressed && !Motor.IsFrozen && !Motor.IsClimbing;
 
         MagicRequested = input.MagicPressed && !Motor.IsFrozen;
 
         var v = Motor.Step(input, new MotorContext(IsOnFloor(), OnOneWay, canClimb), dt);
-        if (Motor.LastJump != JumpKind.None) Visual.OnJump(Motor.LastJump);
+        if (Motor.LastJump != JumpKind.None)
+        {
+            Visual.OnJump(Motor.LastJump);
+            AudioManager.Sfx(Motor.LastJump == JumpKind.Air ? SfxId.DoubleJump : SfxId.Jump);
+        }
         if (Motor.DropThroughRequested)
         {
             _dropTimer = 0.25f;
             Position += new Vector2(0f, 2f);
+            AudioManager.Sfx(SfxId.DropThrough);
         }
 
         if (_dropTimer > 0f) _dropTimer -= dt;
@@ -114,7 +125,11 @@ public partial class PlayerNode : CharacterBody2D
         Velocity = v.ToGodot();
         MoveAndSlide();
         Motor.SyncAfterMove(Velocity.ToNumerics());
-        if (!wasOnFloor && IsOnFloor() && fallSpeed > 220f) Visual.OnLand(fallSpeed);
+        if (!wasOnFloor && IsOnFloor() && fallSpeed > 220f)
+        {
+            Visual.OnLand(fallSpeed);
+            AudioManager.Sfx(SfxId.Land, Math.Clamp(fallSpeed / 900f, 0.35f, 1.0f));
+        }
 
         OnOneWay = false;
         for (int i = 0; i < GetSlideCollisionCount(); i++)

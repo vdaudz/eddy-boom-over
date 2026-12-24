@@ -1,5 +1,7 @@
+using EddyBoomOver.Core.Audio;
 using EddyBoomOver.Core.Input;
 using EddyBoomOver.Core.Title;
+using EddyBoomOver.Game.Audio;
 using EddyBoomOver.Game.UI;
 using EddyBoomOver.Game.World;
 using Godot;
@@ -70,6 +72,11 @@ public partial class TitleDirector : Node
         await Until(() => _app.Current is not TitleNode, 5f);
         await Frames(10);
         DevDirector.Check("TI-07 the map opens, no level started", _app.Current is WorldMapNode, $"scene={_app.Current?.Name}");
+        DevDirector.Check("AU-08 intro sfx played",
+            AudioManager.Instance is { } am && am.HasPlayedSfx(SfxId.TitleFuse) && am.HasPlayedSfx(SfxId.TitleStinger) && am.HasPlayedSfx(SfxId.TitleStart),
+            $"fuse={AudioManager.Instance?.HasPlayedSfx(SfxId.TitleFuse)} stinger={AudioManager.Instance?.HasPlayedSfx(SfxId.TitleStinger)} start={AudioManager.Instance?.HasPlayedSfx(SfxId.TitleStart)}");
+        DevDirector.Check("AU-08 world map music playing", AudioManager.Instance?.CurrentTrack == MusicTrackId.WorldMap && AudioManager.Instance.IsMusicPlaying,
+            $"track={AudioManager.Instance?.CurrentTrack} playing={AudioManager.Instance?.IsMusicPlaying}");
         QueueFree();
         _app.LaunchLevel(Core.Level.LevelCatalog.SwampId);
     }

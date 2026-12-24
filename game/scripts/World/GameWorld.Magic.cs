@@ -1,8 +1,10 @@
+using EddyBoomOver.Core.Audio;
 using EddyBoomOver.Core.Combat;
 using EddyBoomOver.Core.Enemies;
 using EddyBoomOver.Core.Magic;
 using EddyBoomOver.Core.Progress;
 using EddyBoomOver.Game.Actors;
+using EddyBoomOver.Game.Audio;
 using EddyBoomOver.Game.Render;
 using Godot;
 using NVec = System.Numerics.Vector2;
@@ -29,13 +31,18 @@ public partial class GameWorld
         {
             item.Collect();
             Magic.Give(item.Kind);
+            AudioManager.Sfx(SfxId.MagicPickup);
             Comic(item.Home + new Vector2(0f, -80f), item.Kind == MagicItemKind.Potion ? "POTION ?!" : "BAGUETTE ?!", MagicArt.Magenta, 48);
         }
 
         if (!Player.MagicRequested || Magic.Held is not { } kind) return;
         if (!Magic.TryUse(_rng.Randf(), out var effect)) return;
         Player.Visual.OnMagic(kind);
-        if (kind == MagicItemKind.Potion) Comic(Player.GlobalPosition + new Vector2(70f, -120f), "GLOP !", MagicArt.PotionGreen, 34);
+        if (kind == MagicItemKind.Potion)
+        {
+            Comic(Player.GlobalPosition + new Vector2(70f, -120f), "GLOP !", MagicArt.PotionGreen, 34);
+            AudioManager.Sfx(SfxId.PotionDrink);
+        }
         ApplyMagic(effect);
     }
 
@@ -43,6 +50,7 @@ public partial class GameWorld
     internal void ApplyMagic(MagicEffect effect)
     {
         Magic.Begin(effect);
+        AudioManager.Sfx(AudioEvents.ForMagic(effect));
         var at = Player.GlobalPosition;
         Comic(at + new Vector2(0f, -180f), MagicTable.Label(effect), MagicTable.IsLethal(effect) ? Palette.TntRed : MagicArt.Magenta, 50);
         _fx.Sparkle(at + new Vector2(0f, -60f), MagicArt.Magenta, 14);
@@ -126,6 +134,7 @@ public partial class GameWorld
         {
             _fx.Smoke(Player.GlobalPosition + new Vector2(0f, -50f), 8, 1.2f);
             Comic(Player.GlobalPosition + new Vector2(0f, -140f), "POF !", Palette.White, 38);
+            AudioManager.Sfx(SfxId.MagicWearOff);
         }
 
         _lastActive = Magic.Active;
@@ -146,6 +155,7 @@ public partial class GameWorld
     {
         var zone = note.Model.CrushZone;
         Comic(note.Position + new Vector2(0f, -250f), "SPROTCH !", Palette.TntRed, 60);
+        AudioManager.Sfx(SfxId.GiantNoteCrush);
         _fx.LandPuff(note.Position, 1f);
         _fx.Dust(note.Position, 14);
         Shake(0.8f, 0.05f);
@@ -166,6 +176,7 @@ public partial class GameWorld
             if (!g.Model.IsActive || !body.Overlaps(g.Model.Bounds)) continue;
             DestroyGrenadier(g);
             Comic(g.Position + new Vector2(0f, -140f), "CRUNCH !", Palette.TntRed, 54);
+            AudioManager.Sfx(SfxId.MonsterCrunch);
             Shake(0.5f, 0.06f);
         }
 
@@ -174,6 +185,7 @@ public partial class GameWorld
             if (ch.Model.State == ChomperState.Destroyed || !body.Overlaps(ch.Model.Bounds)) continue;
             ch.Model.Destroy();
             Comic(ch.Position + new Vector2(0f, -140f), "CRUNCH !", Palette.TntRed, 54);
+            AudioManager.Sfx(SfxId.MonsterCrunch);
             Shake(0.5f, 0.06f);
         }
 
@@ -181,6 +193,7 @@ public partial class GameWorld
         {
             if (!body.Overlaps(bc.Model.Bounds) || !bc.Model.DefeatByBlast()) continue;
             Comic(bc.GlobalPosition + new Vector2(0f, -155f), "CRUNCH !", Palette.TntRed, 54);
+            AudioManager.Sfx(SfxId.MonsterCrunch);
             Shake(0.5f, 0.06f);
         }
 

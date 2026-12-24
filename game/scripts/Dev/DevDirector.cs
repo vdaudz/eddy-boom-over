@@ -1,3 +1,4 @@
+using EddyBoomOver.Core.Audio;
 using EddyBoomOver.Core.Diagnostics;
 using EddyBoomOver.Core.Timing;
 using EddyBoomOver.Core.Enemies;
@@ -6,6 +7,7 @@ using EddyBoomOver.Core.Input;
 using EddyBoomOver.Core.Player;
 using EddyBoomOver.Core.Progress;
 using EddyBoomOver.Game.Actors;
+using EddyBoomOver.Game.Audio;
 using EddyBoomOver.Game.World;
 using Godot;
 using NVec = System.Numerics.Vector2;
@@ -215,6 +217,8 @@ public partial class DevDirector : Node
         CheckBakedDecorAndSprites();
         await CheckSmoothJumpAnimation();
         await CheckActorClock();
+        Check("AU-08 swamp music playing", AudioManager.Instance?.CurrentTrack == MusicTrackId.Swamp && AudioManager.Instance.IsMusicPlaying,
+            $"track={AudioManager.Instance?.CurrentTrack} playing={AudioManager.Instance?.IsMusicPlaying}");
 
         await HoldUntil(Move(1f), () => false, 0.5f);
         Check("PM-01 runs right", P.Feet.X > l.PlayerSpawn.X + 150f, $"x={P.Feet.X:0}");
@@ -277,6 +281,9 @@ public partial class DevDirector : Node
 
         await CheckMagic();
 
+        Check("AU-08 sfx triggered during gameplay", (AudioManager.Instance?.SfxPlayCount ?? 0) >= 5,
+            $"count={AudioManager.Instance?.SfxPlayCount} last={AudioManager.Instance?.LastSfxPlayed}");
+
         Teleport(l.Exit.X - 60f, l.Exit.Y);
         await Ticks60(5);
         Check("VS-10 exit completes level", _w.IsComplete);
@@ -290,6 +297,8 @@ public partial class DevDirector : Node
         await Seconds(0.8f);
         Check("HL-01 hell layout loaded", l.Id == "2-1" && l.Theme == EddyBoomOver.Core.Level.LevelTheme.Hell);
         Check("HL-02 spawn on floor", P.IsOnFloor() && MathF.Abs(P.Feet.X - l.PlayerSpawn.X) < 5f, $"feet={P.Feet}");
+        Check("AU-08 hell music playing", AudioManager.Instance?.CurrentTrack == MusicTrackId.Hell && AudioManager.Instance.IsMusicPlaying,
+            $"track={AudioManager.Instance?.CurrentTrack} playing={AudioManager.Instance?.IsMusicPlaying}");
         await CheckActorClock();
 
         // Mushroom spring pad bounce.
@@ -329,6 +338,8 @@ public partial class DevDirector : Node
         await CheckBossTip();
         Check("HL-06 boss wakes up", boss.Model.State == BossState.Active, $"state={boss.Model.State}");
 
+        Check("AU-08 boss music takes over", AudioManager.Instance?.CurrentTrack == MusicTrackId.Boss,
+            $"track={AudioManager.Instance?.CurrentTrack}");
         for (int i = 0; i < SupremeBossCat.MaxHp; i++)
         {
             boss.Model.OnBombHit();
@@ -339,6 +350,8 @@ public partial class DevDirector : Node
         }
 
         Check("HL-11 boss defeated unlocks exit", boss.Model.State == BossState.Defeated && !boss.Model.IsExitLocked);
+        Check("AU-08 post-boss music restores", AudioManager.Instance?.CurrentTrack == MusicTrackId.Hell,
+            $"track={AudioManager.Instance?.CurrentTrack}");
         Teleport(l.Exit.X - 40f, l.Exit.Y, 1);
         await Ticks60(5);
         Check("HL-11 exit completes hell level", _w.IsComplete);

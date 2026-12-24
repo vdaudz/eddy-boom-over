@@ -381,18 +381,20 @@ public partial class Hud : CanvasLayer
             Panel(size);
             var c = size / 2f;
             Toon.Text(this, c + new Vector2(0f, -170f), "PAUSE", 110, Palette.Gold, 18, HorizontalAlignment.Center, 1100f);
+            bool muted = EddyBoomOver.Game.Audio.AudioManager.Instance?.State.IsMuted == true;
             string[] lines =
             [
                 "Start / Échap : reprendre",
                 "Select / R : recommencer le niveau",
                 "B / K : carte du monde",
+                muted ? "M : son (coupé)" : "M : son (activé)",
                 "Maintenir Select + Start (ou Q) : quitter",
             ];
             for (int i = 0; i < lines.Length; i++)
-                Toon.Text(this, c + new Vector2(0f, -45f + i * 62f), lines[i], 38, Palette.White, 9, HorizontalAlignment.Center, 1100f);
+                Toon.Text(this, c + new Vector2(0f, -55f + i * 52f), lines[i], 36, Palette.White, 9, HorizontalAlignment.Center, 1100f);
             var pads = Godot.Input.GetConnectedJoypads();
             string padInfo = pads.Count == 0 ? "Aucune manette détectée" : string.Join("  ·  ", pads.Select(p => Godot.Input.GetJoyName(p)));
-            Toon.Text(this, c + new Vector2(0f, 230f), padInfo, 26, Palette.Metal, 0, HorizontalAlignment.Center, 1100f);
+            Toon.Text(this, c + new Vector2(0f, 235f), padInfo, 26, Palette.Metal, 0, HorizontalAlignment.Center, 1100f);
         }
     }
 }
