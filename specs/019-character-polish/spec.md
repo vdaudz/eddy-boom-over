@@ -71,7 +71,7 @@ animation **fluide et réactive** (transitions courtes, inertie des accessoires,
 | CP-23 | un membre à largeur variable (`LimbMesh`) | on lui donne un rayon par point | cuisse, mollet et patte (ou épaule, biceps et poing) sortent d'un **seul** maillage ; à largeur linéaire, résultat identique à avant | `LimbMeshTests.CP23_*` |
 | CP-24 | les 6 autres personnages | en jeu | mêmes règles qu'Eddy : contour unique, membres fondus dans le corps, paupières au lieu de sourcils, aucune pièce flottante ; appels de dessin ≤ avant (CP-10) | manuel (`--charshots`) |
 | CP-25 | la Gueule-Plante | en jeu | tête en boule fendue par une grande gueule, **sans yeux** : l'humeur passe par la mâchoire, la langue et l'inclinaison ; lèvres charnues de la même peau, langue rouge ; tige en S à épines, deux grandes feuilles qui servent de bras, motte de terre ; assommée, la langue pend | manuel (`--charshots --only=plante`) |
-| CP-26 | le Chat-Bombe | en jeu | corps dodu et joues rondes ; le ventre ballotte après le dos | manuel (`--charshots --only=chat`) |
+| CP-26 | le Chat-Bombe | en jeu | corps **mi-dodu** (à mi-chemin entre la version mince et la version ronde essayées) et joues rondes ; le ventre ballotte après le dos | manuel (`--charshots --only=chat`) |
 
 ## Hors périmètre
 - Décor, HUD, objets (TNT, grenades, collectibles), effets, audio.

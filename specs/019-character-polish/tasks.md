@@ -59,7 +59,7 @@ Non testé sur Raspberry Pi.
 - [x] Chat-Baraqué
 - [x] Boss
 - [x] Vérifications : tests, `--selftest` (High et Low), `--selftest-hell`, `--perfbench`
-- [x] Retours joueur : tête de la plante en boule, sans yeux, lèvres de la même peau, langue rouge, tige à épines (CP-25) ; Chat-Bombe plus dodu (CP-26)
+- [x] Retours joueur : tête de la plante en boule, sans yeux, lèvres de la même peau, langue rouge, tige à épines (CP-25) ; Chat-Bombe mi-dodu (CP-26)
 
 Planche (haut : pièces séparées ; bas : un seul tenant) :
 

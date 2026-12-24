@@ -314,22 +314,22 @@ public partial class BombCatNode : CharacterBody2D, IAnimatedActor
         var far = body.Lerp(dark, 0.55f);
         Paint.Place(this, _body);
 
-        DrawTail(rump + new Vector2(-10f, -3f), body, dark);
+        DrawTail(rump + new Vector2(-8.5f, -1.5f), body, dark);
         DrawLeg(rump + new Vector2(5f, 1f), V(p.FarHind), hind: true, far, melt: 0f);
         DrawLeg(chest + new Vector2(4f, 1f), V(p.FarFront), hind: false, far, melt: 0f);
 
         // Rump, back, chest and neck: a single chubby flesh, bent by the spine and running into the head. The tummy sags and bounces.
         float sag = Math.Clamp(_tummy.Value - (rump.Y + chest.Y) * 0.5f, -4f, 4f);
-        var back = (rump + chest) * 0.5f + new Vector2(0f, -p.Arch - 2.6f + 0.7f * sag);
-        ReadOnlySpan<Vector2> spine = [rump + new Vector2(-6.5f, -2f), rump + new Vector2(0f, -4.8f), back, chest + new Vector2(0f, -3.4f), chest.Lerp(head, 0.6f)];
-        ReadOnlySpan<float> flesh = [14.4f, 20f, 22.6f + 0.4f * sag, 19.4f, 16.6f];
+        var back = (rump + chest) * 0.5f + new Vector2(0f, -p.Arch - 1.3f + 0.7f * sag);
+        ReadOnlySpan<Vector2> spine = [rump + new Vector2(-6.8f, -0.3f), rump + new Vector2(0f, -2.4f), back, chest + new Vector2(0f, -1.7f), chest.Lerp(head, 0.6f)];
+        ReadOnlySpan<float> flesh = [11.7f, 16.3f, 17.3f + 0.4f * sag, 15.9f, 14.3f];
         Paint.Tube(this, spine, flesh, body, CharacterMaterial.Fur, InkWidth, 0.3f, 52f);
-        Paint.Patch(this, Toon.EllipsePoints(stackalloc Vector2[18], back + new Vector2(1f, 13.6f + 0.5f * sag), new Vector2(16f, 6.2f)), light with { A = 0.5f });
+        Paint.Patch(this, Toon.EllipsePoints(stackalloc Vector2[18], back + new Vector2(1f, 10.6f + 0.5f * sag), new Vector2(13.5f, 5f)), light with { A = 0.5f });
         for (int i = 0; i < 3; i++)
         {
             // Tabby stripes hugging the back.
             var at = i == 0 ? rump + new Vector2(-1f, 0f) : i == 1 ? back : chest.Lerp(back, 0.35f);
-            Paint.Limb(this, [at + new Vector2(0.6f, -22f), at + new Vector2(-1.4f, -14f), at + new Vector2(0.4f, -6.4f)], 5f, 1f, dark, CharacterMaterial.Fur, 0f);
+            Paint.Limb(this, [at + new Vector2(0.6f, -17f), at + new Vector2(-1.2f, -10.5f), at + new Vector2(0.4f, -4.4f)], 4.7f, 1f, dark, CharacterMaterial.Fur, 0f);
         }
 
         DrawLeg(rump + new Vector2(0f, 2f), V(p.NearHind), hind: true, body, melt: 0.42f);
@@ -353,7 +353,7 @@ public partial class BombCatNode : CharacterBody2D, IAnimatedActor
         }
 
         float puff = 1f + 0.6f * _scare + 0.25f * _panic;
-        ReadOnlySpan<float> r = [6.2f, 5.6f, 5.4f * puff, 5.2f * puff, 4f * puff];
+        ReadOnlySpan<float> r = [5.7f, 5.2f, 5.1f * puff, 5f * puff, 3.7f * puff];
         Paint.Tube(this, joints, r, body, CharacterMaterial.Fur, InkWidth, 0.28f, 52f);
         for (int i = 2; i < 4; i++)
         {
@@ -365,10 +365,10 @@ public partial class BombCatNode : CharacterBody2D, IAnimatedActor
     /// <summary>Thigh, shin and paw in one stroke, growing out of the body.</summary>
     private void DrawLeg(Vector2 hip, Vector2 foot, bool hind, Color fill, float melt)
     {
-        var paw = foot + new Vector2(4f, -4.4f);
+        var paw = foot + new Vector2(4f, -4.1f);
         var ankle = foot + new Vector2(hind ? -3.4f : -1f, hind ? -6.6f : -5.2f);
         var knee = hip.Lerp(ankle, 0.52f) + new Vector2(hind ? 4.4f : -2f, 0f);
-        Paint.Tube(this, [hip, knee, ankle, paw], hind ? [11.4f, 7.8f, 5f, 4.8f] : [9.4f, 6.6f, 5f, 4.9f], fill, CharacterMaterial.Fur, InkWidth, 0.26f, 52f, melt: melt);
+        Paint.Tube(this, [hip, knee, ankle, paw], hind ? [10.7f, 7.3f, 4.7f, 4.5f] : [8.9f, 6.1f, 4.7f, 4.7f], fill, CharacterMaterial.Fur, InkWidth, 0.26f, 52f, melt: melt);
         Paint.Hatch(this, [paw + new Vector2(1.2f, 0.2f), paw + new Vector2(1f, 3f), paw + new Vector2(3.2f, 0.2f), paw + new Vector2(3f, 2.6f)], Paint.Seam(fill), 1.1f);
     }
 
@@ -381,8 +381,8 @@ public partial class BombCatNode : CharacterBody2D, IAnimatedActor
         float puff = 1.6f * _panic + 2.4f * _scare;
         Paint.Smooth(this,
         [
-            new(0f, -17.6f), new(11.6f, -15.8f), new(19.4f, -9.4f), new(22.4f, -1f), new(26.4f + puff, 6.4f), new(24f + puff, 13.6f), new(14.6f, 17f),
-            new(3f, 18.6f), new(-9f, 17.4f), new(-23f - puff, 13.8f), new(-26f - puff, 6.2f), new(-22.2f, -1.6f), new(-19f, -10f), new(-10.6f, -16f),
+            new(0f, -17.5f), new(11.3f, -15.7f), new(19f, -9.2f), new(21.6f, -1f), new(25.4f + puff, 5.8f), new(22.6f + puff, 12.6f), new(13.8f, 15.8f),
+            new(3f, 17.8f), new(-8.5f, 16.5f), new(-21.8f - puff, 12.8f), new(-25f - puff, 5.4f), new(-21.4f, -1.8f), new(-18.6f, -10f), new(-10.3f, -15.9f),
         ], body, CharacterMaterial.Fur, InkWidth, 0f, 0.3f, 52f);
 
         var lag = V(_ears.Offset);
