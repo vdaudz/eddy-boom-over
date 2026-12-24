@@ -19,6 +19,7 @@ namespace EddyBoomOver.Game.Dev;
 ///   --fxshots=DIR         close-ups of characters and effects, frame by frame (spec 007)
 ///   --charshots=DIR       close-ups and frame-by-frame strips of the characters of the level (spec 019; run with --fixed-fps 60)
 ///   --magicshots=DIR      magic items and, with --level=P-1, the beach level (specs 016 to 018)
+///   --tipshots=DIR        first-encounter tips of the level, one capture per enemy kind (spec 021)
 ///   --demo                scripted run through the level (use with --write-movie)
 ///   --magicreel           1-1 detour, then every main magic effect, forced (use with --write-movie)
 ///   --charreel            every move of Eddy in close-up, then the main ones in slow motion (spec 019; use with --write-movie)
@@ -53,6 +54,7 @@ public partial class DevDirector : Node
         else if (args.FirstOrDefault(a => a.StartsWith("--fxshots=")) is { } fxs) world.AddChild(new DevDirector(world, "fxshots", fxs.Split('=', 2)[1]));
         else if (args.FirstOrDefault(a => a.StartsWith("--charshots=")) is { } cs) world.AddChild(new DevDirector(world, "charshots", cs.Split('=', 2)[1]));
         else if (args.FirstOrDefault(a => a.StartsWith("--magicshots=")) is { } ms) world.AddChild(new DevDirector(world, "magicshots", ms.Split('=', 2)[1]));
+        else if (args.FirstOrDefault(a => a.StartsWith("--tipshots=")) is { } ts) world.AddChild(new DevDirector(world, "tipshots", ts.Split('=', 2)[1]));
         else if (args.Contains("--demo")) world.AddChild(new DevDirector(world, "demo", ""));
         else if (args.Contains("--magicreel")) world.AddChild(new DevDirector(world, "magicreel", ""));
         else if (args.Contains("--charreel")) world.AddChild(new DevDirector(world, "charreel", ""));
@@ -75,12 +77,15 @@ public partial class DevDirector : Node
         }
 
         GetTree().Root.SetMeta("dev_director_ran", true);
+        // Close-ups and layer measurements: no bubble in front of the subject.
+        if (_mode is "charshots" or "charreel" or "fxshots" or "magicshots" or "magicreel" or "perfdiag") _w.TipsEnabled = false;
         try
         {
             switch (_mode)
             {
                 case "selftest": await (_w.Layout.Theme == Core.Level.LevelTheme.Beach ? BeachSelfTest() : SelfTest()); break;
                 case "charshots": await CharacterShots(_arg); break;
+                case "tipshots": await TipShots(_arg); break;
                 case "magicshots": await MagicScreenshots(_arg); break;
                 case "selftest-hell": await SelfTestHell(); break;
                 case "screenshots": await Screenshots(_arg); break;
@@ -193,6 +198,8 @@ public partial class DevDirector : Node
         var hudStatic = _w.GetNode<EddyBoomOver.Game.UI.Hud>("Hud").StaticPanel;
         await Seconds(0.8f);
         Check("VS-02 spawn on floor", P.IsOnFloor() && MathF.Abs(P.Feet.X - l.PlayerSpawn.X) < 5f, $"feet={P.Feet}");
+
+        await CheckFirstTip();
 
         // PF-05: the Gueule-Plante is far off-screen at spawn: animated, but never redrawn.
         // PF-09: nothing changes in the HUD while standing still: its static panel is not redrawn.
@@ -319,6 +326,7 @@ public partial class DevDirector : Node
         var boss = _w.Boss!;
         Teleport(boss.Model.Arena.ArenaTriggerX + 40f, boss.Model.Arena.BossFeet.Y, 1);
         await Ticks60(4);
+        await CheckBossTip();
         Check("HL-06 boss wakes up", boss.Model.State == BossState.Active, $"state={boss.Model.State}");
 
         for (int i = 0; i < SupremeBossCat.MaxHp; i++)

@@ -26,6 +26,7 @@ godot --path game --fixed-fps 60 --write-movie $PWD/artifacts/eddy.avi -- --leve
 godot --path game -- --introshots=$PWD/artifacts/intro           # intro et écran-titre (spec 020)
 godot --path game -- --level=P-1                                 # démarrer sur un niveau (1-1, P-1, 2-1)
 godot --path game -- --magicshots=$PWD/artifacts/magic           # captures magie ; ajouter --level=P-1 pour la plage
+godot --path game -- --tipshots=$PWD/artifacts/tips --level=1-1  # bulles d'astuce, une capture par type d'ennemi (spec 021)
 godot --path game --write-movie $PWD/artifacts/run.avi -- --level=P-1 --demo   # vidéo de gameplay ; --magicreel : effets magiques
 godot --path game -- --fx=low                                    # effets allégés (défaut sur ARM / Raspberry Pi)
 godot --path game -- --perfbench=$PWD/artifacts/perf/run.txt    # parcours démo : fps réels, ralenti, CPU, allocations (spec 011)
