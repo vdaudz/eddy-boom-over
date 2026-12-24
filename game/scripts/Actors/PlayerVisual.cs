@@ -574,13 +574,10 @@ public partial class PlayerVisual : Node2D
         ReadOnlySpan<Vector2> face =
         [
             new(-18.5f, -98f), new(3f, -101f), new(24f, -98f), new(27f, -86f),
-            new(25f, -72f), new(15.5f, -63f), new(2f, -62.4f), new(-12f, -66.5f), new(-17.4f, -74.6f),
-            // The ear is part of the same outline.
-            new(-20.4f, -75.4f), new(-23.4f, -80f), new(-22.8f, -85.4f), new(-19f, -87.6f),
+            new(25f, -72f), new(15.5f, -63f), new(2f, -62.4f), new(-12.5f, -66.5f), new(-19.8f, -79f),
         ];
         var skin = C(Palette.Skin);
         Paint.Smooth(this, face, skin, CharacterMaterial.Skin, 2.4f, 0f, 0.2f, 70f);
-        Paint.Line(this, [new(-17.6f, -84f), new(-19.4f, -84f), new(-20.6f, -82.6f), new(-20.7f, -80.8f), new(-19.7f, -79f), new(-18.2f, -78.3f)], Paint.Seam(skin), 1.2f);
         if (!Paint.Inking)
         {
             // Shadow of the helmet, and blush.
@@ -599,13 +596,10 @@ public partial class PlayerVisual : Node2D
                 Paint.Oval(this, new Vector2(20f, -82.5f), new Vector2(7.8f, 7.8f), Palette.White, 2.4f);
                 Toon.DeadEye(this, new Vector2(5f, -83f), 4.4f);
                 Toon.DeadEye(this, new Vector2(20f, -82.5f), 3.8f);
-                DrawMouth(new Vector2(8.6f, -69f), 0.55f, 5f, -0.8f, 0f);
+                DrawMouth(new Vector2(13f, -69.2f), 0.55f, 5f, -0.8f, 0f);
             }
             else DrawFace();
         }
-
-        // The nose is a single stroke, pointing where he looks (CP-18).
-        Paint.Line(this, Toon.Quadratic(stackalloc Vector2[9], new(17.6f, -73.4f), new(24.6f, -71.4f), new(17.8f, -68.8f)), C(Palette.Ink), 2.1f);
 
         if (!helmet) return;
         // Heavy helmet: hops a little on the head at each shock.
@@ -640,12 +634,12 @@ public partial class PlayerVisual : Node2D
     private void DrawFace()
     {
         ref readonly var p = ref _pose;
-        var e1 = new Vector2(4.4f, -84.2f);
-        var e2 = new Vector2(19.8f, -84f);
+        var e1 = new Vector2(4.8f, -82.6f);
+        var e2 = new Vector2(20.2f, -82f);
         DrawEye(e1, 9.9f * p.EyeWide);
         DrawEye(e2, 8.4f * p.EyeWide);
 
-        DrawMouth(new Vector2(8.6f, -69f), p.MouthOpen, p.MouthWidth, p.Smile, p.Teeth);
+        DrawMouth(new Vector2(13f, -69.2f), p.MouthOpen, p.MouthWidth, p.Smile, p.Teeth);
     }
 
     private void DrawEye(Vector2 center, float radius)

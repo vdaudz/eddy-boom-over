@@ -42,11 +42,10 @@ animation **fluide et réactive** (transitions courtes, inertie des accessoires,
 
 | ID    | Étant donné | Quand | Alors | Test |
 |-------|-------------|-------|-------|------|
-| CP-14 | Eddy, dans toutes ses poses | on le dessine | l'encre noire n'entoure que la **silhouette entière**, en un seul appel de dessin ; entre deux parties il ne reste qu'un trait fin dans une teinte de la matière, et aucun entre deux morceaux de la même matière (main et bras, manche et tunique, oreille et visage) ; une seule lumière éclaire tout le corps | manuel (`--charshots`) |
+| CP-14 | Eddy, dans toutes ses poses | on le dessine | l'encre noire n'entoure que la **silhouette entière**, en un seul appel de dessin ; entre deux parties il ne reste qu'un trait fin dans une teinte de la matière, et aucun entre deux morceaux de la même matière (manche et tunique) ; une seule lumière éclaire tout le corps | manuel (`--charshots`) |
 | CP-15 | la colonne vertébrale (`SpineWarp`) | le torse se penche, se courbe ou s'étire | le torse se **plie progressivement** du bassin à la nuque, sans pli ni déchirure ; droit, il est inchangé ; au-dessus de la nuque, la tête et les épaules restent rigides ; étiré, il s'amincit | `SpineWarpTests.CP15_*` |
 | CP-16 | Eddy au repos, en course, en saut, à la batte | la pose évolue | le bassin et la nuque n'ont pas le même angle (le corps ondule) ; la batte reste exactement sur son angle de référence (CP-07) | `EddyAnimatorTests.CP16_*` |
-| CP-17 | le visage d'Eddy | en jeu | pas de sourcils | manuel |
-| CP-18 | le visage d'Eddy | en jeu | le nez est un simple trait courbe, sans volume, détaché des yeux et de la bouche dans toutes les expressions | manuel (`--charshots`) |
+| CP-17 | le visage d'Eddy | en jeu | épuré : des yeux, une bouche, des joues ; ni sourcils, ni nez, ni oreilles | manuel (`--charshots`) |
 
 ## Hors périmètre
 - Décor, HUD, objets (TNT, grenades, collectibles), effets, audio.
