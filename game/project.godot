@@ -15,7 +15,8 @@ config/description="Game Over x Exploding Kittens — vertical slice (Le Marais 
 config/version="0.1.0"
 run/main_scene="res://scenes/Main.tscn"
 config/features=PackedStringArray("4.6", "C#", "GL Compatibility")
-boot_splash/bg_color=Color(0.105, 0.16, 0.12, 1)
+boot_splash/bg_color=Color(0.043, 0.027, 0.031, 1)
+boot_splash/show_image=false
 config/icon="res://icon.svg"
 
 [autoload]

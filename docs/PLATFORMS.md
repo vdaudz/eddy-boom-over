@@ -19,3 +19,5 @@
 
 ## Pourquoi pas d'images bitmap ?
 Le style (trait noir épais, aplats) est dessiné en code (`game/scripts/Render/Toon.cs`) : zéro asset à charger, net à toutes les résolutions, et léger pour le Pi. Les sprites définitifs pourront remplacer ce rendu sans toucher au Core.
+
+Seule exception : l'illustration de l'écran-titre (`game/assets/title/title.jpg`, spec 020), libérée dès que la carte s'ouvre.

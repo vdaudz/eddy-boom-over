@@ -1,12 +1,13 @@
 using EddyBoomOver.Core.Level;
 using EddyBoomOver.Core.Progress;
+using EddyBoomOver.Game.Dev;
 using EddyBoomOver.Game.UI;
 using Godot;
 
 namespace EddyBoomOver.Game.World;
 
 /// <summary>
-/// Root scene orchestrator (spec 012): manages WorldProgress persistence, switches between
+/// Root scene orchestrator (spec 012): manages WorldProgress persistence, opens on the TitleNode (spec 020), switches between
 /// the WorldMapNode and GameWorld instances, and keeps full CLI compatibility (--selftest, --level=2-1, etc.).
 /// </summary>
 public partial class GameApp : Node
@@ -15,6 +16,9 @@ public partial class GameApp : Node
 
     private Node? _current;
     private string _lastLevelId = LevelCatalog.SwampId;
+
+    /// <summary>Screen on display: title, map or level.</summary>
+    public Node? Current => _current;
 
     public WorldProgress Progress { get; private set; } = null!;
 
@@ -31,7 +35,9 @@ public partial class GameApp : Node
         }
         else
         {
-            ShowMap();
+            SwapScene(new TitleNode(ShowMap));
+            var shots = args.FirstOrDefault(a => a.StartsWith("--introshots="));
+            if (shots is not null || args.Contains("--selftest")) AddChild(new TitleDirector(this, shots?.Split('=', 2)[1]));
         }
     }
 
@@ -50,8 +56,8 @@ public partial class GameApp : Node
             return true;
         }
 
-        return args.Contains("--selftest")
-               || args.Contains("--demo")
+        // --selftest alone goes through the title screen first (TI-07).
+        return args.Contains("--demo")
                || args.Contains("--magicreel")
                || args.Contains("--perfdiag")
                || args.Any(a => a.StartsWith("--screenshots=") || a.StartsWith("--fxshots=") || a.StartsWith("--magicshots=") || a.StartsWith("--charshots=") || a.StartsWith("--perfbench"));

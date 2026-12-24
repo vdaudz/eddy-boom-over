@@ -23,6 +23,7 @@ godot --path game -- --screenshots=$PWD/artifacts/screenshots   # captures pour 
 godot --path game -- --fxshots=$PWD/artifacts/fx                # gros plans persos/effets (spec 007)
 godot --path game --fixed-fps 60 -- --charshots=$PWD/artifacts/char   # persos : gros plans + bandes image par image (spec 019) ; --only=eddy|chat|plante|pieuvre|baraque|boss|plage|monstre
 godot --path game --fixed-fps 60 --write-movie $PWD/artifacts/eddy.avi -- --level=1-1 --charreel   # tous les mouvements d'Eddy en gros plan, puis au ralenti
+godot --path game -- --introshots=$PWD/artifacts/intro           # intro et écran-titre (spec 020)
 godot --path game -- --level=P-1                                 # démarrer sur un niveau (1-1, P-1, 2-1)
 godot --path game -- --magicshots=$PWD/artifacts/magic           # captures magie ; ajouter --level=P-1 pour la plage
 godot --path game --write-movie $PWD/artifacts/run.avi -- --level=P-1 --demo   # vidéo de gameplay ; --magicreel : effets magiques
