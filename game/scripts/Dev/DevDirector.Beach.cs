@@ -2,6 +2,7 @@ using EddyBoomOver.Core.Enemies;
 using EddyBoomOver.Core.Level;
 using EddyBoomOver.Core.Magic;
 using EddyBoomOver.Core.Progress;
+using EddyBoomOver.Core.Tips;
 using EddyBoomOver.Game.Actors;
 using EddyBoomOver.Game.Input;
 using EddyBoomOver.Game.World;
@@ -110,6 +111,7 @@ public partial class DevDirector
         Check("BL-05 beach entered from the world map", l.Theme == LevelTheme.Beach && l.Id == "P-1", $"id={l.Id}");
         await Seconds(0.6f);
         Check("BL-02 spawn on floor", P.IsOnFloor());
+        Check("AS-05 tips remembered in the next level", _w.Tips.HasSeen(TipSubject.BombCat));
         CheckBakedDecorAndSprites();
         await CheckActorClock();
 

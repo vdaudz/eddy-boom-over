@@ -43,4 +43,19 @@ public static class DefaultBindings
     ];
 
     public static ActionBinding For(string action) => All.Single(b => b.Action == action);
+
+    /// <summary>On-screen name of a face button action: gamepad / keyboard, e.g. "X / J" (AS-07).</summary>
+    public static string Label(string action)
+    {
+        var b = For(action);
+        string pad = b.Buttons[0] switch
+        {
+            PadButton.South => "A",
+            PadButton.East => "B",
+            PadButton.West => "X",
+            PadButton.North => "Y",
+            var other => other.ToString(),
+        };
+        return $"{pad} / {b.Keys[0]}";
+    }
 }

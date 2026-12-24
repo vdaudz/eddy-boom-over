@@ -1,5 +1,6 @@
 using EddyBoomOver.Core.Level;
 using EddyBoomOver.Core.Progress;
+using EddyBoomOver.Core.Tips;
 using EddyBoomOver.Game.UI;
 using Godot;
 
@@ -17,6 +18,9 @@ public partial class GameApp : Node
     private string _lastLevelId = LevelCatalog.SwampId;
 
     public WorldProgress Progress { get; private set; } = null!;
+
+    /// <summary>Tips already read, across levels and game overs; never saved: a new launch starts over (AS-05).</summary>
+    public HashSet<TipSubject> SeenTips { get; } = new();
 
     public override void _Ready()
     {
@@ -54,7 +58,7 @@ public partial class GameApp : Node
                || args.Contains("--demo")
                || args.Contains("--magicreel")
                || args.Contains("--perfdiag")
-               || args.Any(a => a.StartsWith("--screenshots=") || a.StartsWith("--fxshots=") || a.StartsWith("--magicshots=") || a.StartsWith("--charshots=") || a.StartsWith("--perfbench"));
+               || args.Any(a => a.StartsWith("--screenshots=") || a.StartsWith("--fxshots=") || a.StartsWith("--magicshots=") || a.StartsWith("--charshots=") || a.StartsWith("--tipshots=") || a.StartsWith("--perfbench"));
     }
 
     public void ShowMap()
