@@ -38,6 +38,9 @@ public partial class GameApp : Node
     private static bool ShouldLaunchDirect(string[] args, out string levelId)
     {
         levelId = LevelCatalog.SwampId;
+        if (args.Any(a => a.StartsWith("--mapshot=")))
+            return false;
+
         if (args.Contains("--selftest-hell"))
         {
             levelId = LevelCatalog.HellId;
@@ -60,7 +63,9 @@ public partial class GameApp : Node
     public void ShowMap()
     {
         GetTree().Paused = false;
-        SwapScene(new WorldMapNode(Progress, LaunchLevel, _lastLevelId));
+        var args = OS.GetCmdlineUserArgs();
+        var mapSelect = args.FirstOrDefault(a => a.StartsWith("--mapselect="))?.Split('=', 2)[1];
+        SwapScene(new WorldMapNode(Progress, LaunchLevel, string.IsNullOrEmpty(mapSelect) ? _lastLevelId : mapSelect));
     }
 
     public void LaunchLevel(string levelId)
