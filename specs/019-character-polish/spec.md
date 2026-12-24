@@ -48,9 +48,34 @@ animation **fluide et réactive** (transitions courtes, inertie des accessoires,
 | CP-17 | le visage d'Eddy | en jeu | épuré : des yeux, une bouche, des joues ; ni sourcils, ni nez, ni oreilles | manuel (`--charshots`) |
 | CP-18 | les bras d'Eddy | dans toutes les poses | l'épaule part du bord du torse, la manche prolonge la tunique et le bras va d'un seul trait jusqu'à la main ; la main reste à portée (jamais d'étirement), le coude ne saute pas et plie dans un sens naturel ; le bras libre passe devant le corps et balance ; la batte se frappe **à deux mains** | `EddyArmTests.CP18_*` + manuel |
 
+### Révision 3 — jouer comme dans un dessin animé télé
+
+> Retour joueur : « je veux des mouvements et animations naturelles mais exagérés, similaires à des dessins animés de la télé.
+> Éviter de simples animations géométriques disjointes. Tout doit se comporter comme un corps entier. »
+
+**Principe directeur, valable pour tous les personnages, présents et futurs :**
+
+1. **Un corps entier** : toute action part du bassin, passe par la poitrine et finit dans la tête, les mains ou la queue. Aucune partie ne pivote seule pendant que le reste ne bouge pas.
+2. **Anticipation → action → suite** : le corps se ramasse dans le sens opposé, part, dépasse, puis se pose.
+3. **Écrasement et étirement** à volume constant : plus grand = plus mince, plus tassé = plus large.
+4. **Poids** : appuis au sol, le corps monte et descend avec les pas ; rien ne glisse ni ne flotte.
+5. **Exagéré mais lisible** : la pose se reconnaît en silhouette ; pas de détail ajouté pour faire « plus animé ».
+6. **Un seul dessin** : contour unique (CP-14) ; les membres naissent du corps, sans cercle ni jointure visible.
+
+| ID    | Étant donné | Quand | Alors | Test |
+|-------|-------------|-------|-------|------|
+| CP-19 | un corps élastique (`SquashStretch`) | il reçoit un choc ou une consigne | hauteur × largeur reste constant ; il dépasse, revient en < 1 s, reste borné, et donne le même mouvement à 30, 60 et 144 fps | `SquashStretchTests.CP19_*` |
+| CP-20 | un mouvement du corps (`BodyMotion`) | la consigne change | bassin, poitrine puis tête suivent **dans cet ordre**, tous bougent, tous dépassent puis se posent | `BodyMotionTests.CP20_*` |
+| CP-21 | un ennemi qui prépare une attaque (`Acting`) | plante qui mord, grenadier qui lance, Baraqué qui charge, Boss qui tire | l'annonce penche et tasse le corps **à l'opposé** de l'attaque ; l'attaque le projette vers l'avant et l'étire | `ActingTests.CP21_*` |
+| CP-22 | le Chat-Bombe (`CatGait`) | il marche, galope, s'assoit | l'échine ondule : bassin, poitrine et tête bougent en décalé ; au galop le corps se ramasse puis s'allonge ; une patte posée recule comme le sol ; aucune patte ne passe sous le sol | `CatGaitTests.CP22_*` |
+| CP-23 | un membre à largeur variable (`LimbMesh`) | on lui donne un rayon par point | cuisse, mollet et patte (ou épaule, biceps et poing) sortent d'un **seul** maillage ; à largeur linéaire, résultat identique à avant | `LimbMeshTests.CP23_*` |
+| CP-24 | les 6 autres personnages | en jeu | mêmes règles qu'Eddy : contour unique, membres fondus dans le corps, paupières au lieu de sourcils, aucune pièce flottante ; appels de dessin ≤ avant (CP-10) | manuel (`--charshots`) |
+| CP-25 | la Gueule-Plante | en jeu | tête en boule fendue par une grande gueule, **sans yeux** : l'humeur passe par la mâchoire, la langue et l'inclinaison ; lèvres charnues de la même peau, langue rouge ; tige en S à épines, deux grandes feuilles qui servent de bras, motte de terre ; assommée, la langue pend | manuel (`--charshots --only=plante`) |
+| CP-26 | le Chat-Bombe | en jeu | corps dodu et joues rondes ; le ventre ballotte après le dos | manuel (`--charshots --only=chat`) |
+
 ## Hors périmètre
 - Décor, HUD, objets (TNT, grenades, collectibles), effets, audio.
-- Taille et proportions des personnages, hitboxes, vitesses.
+- Hitboxes et vitesses. Les silhouettes peuvent s'arrondir (CP-25, CP-26), les zones de contact ne bougent pas.
 - Sprites ou images peintes à la main : tout reste procédural.
 
 ## Notes techniques
@@ -66,5 +91,8 @@ animation **fluide et réactive** (transitions courtes, inertie des accessoires,
   dans une seule liste de triangles. Deuxième passe : les remplissages la recouvrent, et seule la bordure extérieure dépasse.
 - **Corps souple** (CP-15) : `Core/Animation/SpineWarp` courbe les sommets des vêtements après le calcul des coordonnées de
   texture : la matière se plie avec le corps.
+- **Corps qui joue** (CP-19 à CP-21) : `Acting` donne la consigne (penché, tassé) selon l'état ; `BodyMotion` la fait passer du bassin à la tête ;
+  `Elastic` sert à ce qui arrive en dernier (feuilles, langue, ceinture, canons).
+- **Membre d'un seul trait** (CP-23) : `Paint.Tube` prend un rayon par articulation ; `melt` fond sa racine dans le corps.
 - `FollowThrough` : ressort amorti piloté par la vitesse du corps, résolu sous forme exacte (indépendant des fps).
 - Nouvel outil `--charshots=DIR` : gros plans des personnages, et bandes image par image des transitions.

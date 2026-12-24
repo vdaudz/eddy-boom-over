@@ -17,11 +17,11 @@ Appels de dessin par personnage (`--charshots`), même pose avant / après :
 | Personnage | Avant | Après |
 |---|---:|---:|
 | Eddy | 351 | 151 |
-| Chat-Bombe | 161 | 60 |
-| Gueule-Plante | 211 | 72 |
-| Pieuvre | 593 | 77 |
-| Grenadier | 127 | 71 |
-| Chat-Baraqué | 225 | 104 |
+| Chat-Bombe | 161 | 56 |
+| Gueule-Plante | 211 | 49 |
+| Pieuvre | 593 | 78 |
+| Grenadier | 127 | 66 |
+| Chat-Baraqué | 225 | 83 |
 | Boss | 231 | 177 |
 
 Image complète au départ de 1-1 (`--perfdiag`) : 1662 → 893 appels. Allocations (`--perfbench`) : 4,6 → 4,9 Ko / image (budget 16 Ko).
@@ -38,12 +38,33 @@ Mesuré en rendu logiciel, dans un conteneur ; pas encore mesuré sur Raspberry 
 - [x] Tests rouges CP-15, CP-16
 - [x] Core : `SpineWarp`, bassin (`HipTilt`) et étirement dans `EddyPose`
 - [x] Godot : contour unique et trait teinté dans `Paint`, Eddy converti (CP-14)
-- [ ] Validation d'Eddy par le joueur
-- [ ] Chat-Bombe, Gueule-Plante, Pieuvre, Grenadier / Monstre, Chat-Baraqué, Boss
+- [x] Eddy accepté par le joueur : on continue avec les autres
 
 Planche (haut : pièces séparées ; bas : un seul tenant) :
 
 ![Eddy d’un seul tenant](../../docs/media/019/eddy-un-seul-tenant.jpg)
 
 Vérifié : 317 tests, `--selftest` 55/55 (aussi en `--fx=low`), `--selftest-hell` 19/19, 151 appels de dessin, 5,0 Ko alloués par image.
+Non testé sur Raspberry Pi.
+
+## Révision 3 — jouer comme dans un dessin animé télé
+
+- [x] Principe « corps entier, naturel mais exagéré » inscrit dans la spec
+- [x] Tests rouges CP-19 … CP-23
+- [x] Core : `SquashStretch`, `BodyMotion`, `Acting`, `CatGait`, `LimbMesh` à largeur variable
+- [x] Chat-Bombe
+- [x] Gueule-Plante
+- [x] Pieuvre
+- [x] Grenadier / Monstre
+- [x] Chat-Baraqué
+- [x] Boss
+- [x] Vérifications : tests, `--selftest` (High et Low), `--selftest-hell`, `--perfbench`
+- [x] Retours joueur : tête de la plante en boule, sans yeux, lèvres de la même peau, langue rouge, tige à épines (CP-25) ; Chat-Bombe plus dodu (CP-26)
+
+Planche (haut : pièces séparées ; bas : un seul tenant) :
+
+![Six personnages avant / après](../../docs/media/019/six-personnages-avant-apres.jpg)
+![Six personnages en mouvement](../../docs/media/019/six-personnages.gif)
+
+Vérifié : 338 tests, `--selftest` 55/55 (aussi en `--fx=low`), `--selftest-hell` 19/19, 5,9 Ko alloués par image (`--perfbench`).
 Non testé sur Raspberry Pi.
