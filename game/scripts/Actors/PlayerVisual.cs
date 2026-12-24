@@ -599,13 +599,13 @@ public partial class PlayerVisual : Node2D
                 Paint.Oval(this, new Vector2(20f, -82.5f), new Vector2(7.8f, 7.8f), Palette.White, 2.4f);
                 Toon.DeadEye(this, new Vector2(5f, -83f), 4.4f);
                 Toon.DeadEye(this, new Vector2(20f, -82.5f), 3.8f);
-                DrawMouth(new Vector2(13f, -69.2f), 0.55f, 5f, -0.8f, 0f);
+                DrawMouth(new Vector2(8.6f, -69f), 0.55f, 5f, -0.8f, 0f);
             }
             else DrawFace();
         }
 
-        Paint.Blob(this, new Vector2(27f, -75.6f), new Vector2(5f, 4.2f), C(Palette.Skin.Lerp(Palette.SkinBlush, 0.18f)), CharacterMaterial.Skin, 1.9f);
-        Paint.Glint(this, new Vector2(25.6f, -77.6f), new Vector2(27.4f, -78f), 1.3f, dead ? 0.1f : 0.6f);
+        // The nose is a single stroke, pointing where he looks (CP-18).
+        Paint.Line(this, Toon.Quadratic(stackalloc Vector2[9], new(17.6f, -73.4f), new(24.6f, -71.4f), new(17.8f, -68.8f)), C(Palette.Ink), 2.1f);
 
         if (!helmet) return;
         // Heavy helmet: hops a little on the head at each shock.
@@ -640,12 +640,12 @@ public partial class PlayerVisual : Node2D
     private void DrawFace()
     {
         ref readonly var p = ref _pose;
-        var e1 = new Vector2(4.8f, -82.6f);
-        var e2 = new Vector2(20.2f, -82f);
+        var e1 = new Vector2(4.4f, -84.2f);
+        var e2 = new Vector2(19.8f, -84f);
         DrawEye(e1, 9.9f * p.EyeWide);
         DrawEye(e2, 8.4f * p.EyeWide);
 
-        DrawMouth(new Vector2(13f, -69.2f), p.MouthOpen, p.MouthWidth, p.Smile, p.Teeth);
+        DrawMouth(new Vector2(8.6f, -69f), p.MouthOpen, p.MouthWidth, p.Smile, p.Teeth);
     }
 
     private void DrawEye(Vector2 center, float radius)

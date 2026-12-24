@@ -34,6 +34,7 @@ Mesuré en rendu logiciel, dans un conteneur ; pas encore mesuré sur Raspberry 
 
 - [x] Essais comparés en jeu (3 pistes), choix du joueur : contour unique, corps souple, Eddy d'abord
 - [x] Sourcils retirés (CP-17)
+- [x] Nez : un simple trait au lieu de la boule (CP-18)
 - [x] Tests rouges CP-15, CP-16
 - [x] Core : `SpineWarp`, bassin (`HipTilt`) et étirement dans `EddyPose`
 - [x] Godot : contour unique et trait teinté dans `Paint`, Eddy converti (CP-14)
