@@ -34,8 +34,8 @@ public static class EddyPoser
             FrontFoot = FrontHip + new Vector2(4.5f, 0f),
             BackFoot = BackHip + new Vector2(-4f, 0f),
             Hips = new(0.6f * MathF.Sin(time * 1.3f), 0.5f + 0.7f * breath),
-            FrontHand = new(22.5f, 8f - 0.8f * breath),
-            BackHand = new(-7f, 19.5f - 0.9f * breath),
+            FrontHand = new(18f, 8f - 0.8f * breath),
+            BackHand = new(-1.5f + 0.8f * MathF.Sin(time * 1.3f), 24.5f - 0.9f * breath),
             BatAngle = -1.02f + 0.05f * MathF.Sin(time * 2.6f - 0.7f),
             Torso = 0.03f + 0.02f * MathF.Sin(time * 1.3f),
             HipTilt = -0.04f - 0.025f * MathF.Sin(time * 1.3f),
@@ -61,8 +61,8 @@ public static class EddyPoser
             FrontTilt = front.Tilt,
             BackTilt = back.Tilt,
             Hips = new(1.5f, -0.8f + 2.8f * bounce),
-            FrontHand = new(24f - 5f * s, 4f - 4f * s),
-            BackHand = new(-2f + 14f * s, 14f - 6f * s * s - 3f * s),
+            FrontHand = new(18f - 4f * s, 6f - 4f * s),
+            BackHand = new(2f + 17f * s, 18f - 6f * s * s - 2f * s),
             BatAngle = -1.12f - 0.18f * MathF.Cos(phase - mid - 0.3f),
             Torso = 0.15f * lean + 0.03f * bounce,
             // The pelvis rolls with each stride, half a beat before the chest.
@@ -88,8 +88,8 @@ public static class EddyPoser
             BackFoot = BackHip + new Vector2(-11f, -3f),
             FrontTilt = -0.25f,
             BackTilt = 0.75f,
-            FrontHand = new(24f, -1f),
-            BackHand = new(-14f, 10f),
+            FrontHand = new(19f, 1f),
+            BackHand = new(-15f, 15f),
             BatAngle = -1.35f + 0.05f * MathF.Sin(time * 9f),
             Torso = 0.02f + lean,
             HipTilt = 0.16f + lean,
@@ -105,8 +105,8 @@ public static class EddyPoser
             BackFoot = BackHip + new Vector2(-13f + 2.5f * flail * panic, -4f),
             FrontTilt = -0.15f,
             BackTilt = 0.4f,
-            FrontHand = new(24.5f, -5f),
-            BackHand = new(-17f, -13f + 4f * flail * (0.35f + 0.65f * panic)),
+            FrontHand = new(20f, -3f),
+            BackHand = new(-20f, -8f + 4f * flail * (0.35f + 0.65f * panic)),
             BatAngle = -1.15f + 0.14f * MathF.Sin(time * 10f),
             Torso = 0.05f + lean,
             HipTilt = -0.14f + 0.04f * flail * panic,
@@ -124,7 +124,8 @@ public static class EddyPoser
             float tuck = MathF.Sin(MathF.PI * Math.Clamp(a.Flip, 0f, 1f));
             pose.FrontFoot = Vector2.Lerp(pose.FrontFoot, new(12f, -20f), tuck);
             pose.BackFoot = Vector2.Lerp(pose.BackFoot, new(1f, -17f), tuck);
-            pose.BackHand = Vector2.Lerp(pose.BackHand, new(10f, 14f), tuck);
+            // The free hand goes round below the shoulder, never through it.
+            pose.BackHand = Vector2.Lerp(pose.BackHand, new(13f, 16f), tuck) + new Vector2(0f, 48f * tuck * (1f - tuck));
             pose.Torso += 0.26f * tuck;
             pose.HipTilt -= 0.30f * tuck;
             pose.Stretch -= 0.10f * tuck;
@@ -142,8 +143,8 @@ public static class EddyPoser
             BackFoot = BackHip + new Vector2(2f, -4f + 7f * s),
             Hips = new(1.2f * s, 0f),
             // One hand on each upright of the ladder, never hidden behind the head.
-            FrontHand = new(23f, 0f + 8f * s),
-            BackHand = new(-14f, 0f - 8f * s),
+            FrontHand = new(17.5f, 1f + 7f * s),
+            BackHand = new(-15.5f, 1f - 7f * s),
             BatAngle = -2.4f,
             BatStow = 1f,
             Torso = 0.06f * s,
@@ -165,8 +166,10 @@ public static class EddyPoser
         float settle = 1f - Damp.Step(0.65f, 1f, p);
         pose.BatAngle = angle;
         pose.BatStow = 0f;
-        pose.FrontHand = Polar(angle) * 22f;
-        pose.BackHand = Vector2.Lerp(new Vector2(6f, 6f), new Vector2(-17f, 4f), whip);
+        // Both hands on the handle, below the chin: from the near shoulder, across the chest, to the front (CP-18).
+        var grip = new Vector2(4f + 20.5f * MathF.Cos(angle), -53f + 8f * MathF.Sin(angle));
+        pose.FrontHand = grip - EddyArm.FrontShoulder;
+        pose.BackHand = Vector2.Lerp(pose.BackHand, grip - Polar(angle) * EddyArm.Grip - EddyArm.BackShoulder, settle);
         pose.Torso = float.Lerp(-0.12f, 0.17f * settle + 0.03f, whip);
         // Coiled backwards, then uncoiling: the hips go first and the chest is thrown over them.
         pose.HipTilt = float.Lerp(0.12f, -0.12f * settle, whip);
@@ -190,8 +193,8 @@ public static class EddyPoser
         float tremble = MathF.Sin(t * 60f) * 0.6f;
         pose.BatAngle = -2.4f;
         pose.BatStow = 1f;
-        pose.FrontHand = new(25f, 14f + tremble);
-        pose.BackHand = new(28f, 21f + tremble);
+        pose.FrontHand = new(12f, 12f + tremble);
+        pose.BackHand = new(21f, 17f + tremble);
         pose.Torso = 0.2f;
         pose.HipTilt = -0.12f;
         pose.Stretch = -0.05f;
@@ -212,8 +215,8 @@ public static class EddyPoser
         float hop = MathF.Abs(MathF.Sin(time * 7f));
         float wave = MathF.Sin(time * 11f);
         pose.Hips = new(0f, 1.5f - 3f * hop);
-        pose.FrontHand = Polar(-1.25f + 0.1f * wave) * 22f;
-        pose.BackHand = new(-14f, -17f + 3f * wave);
+        pose.FrontHand = new(18f + wave, -14f);
+        pose.BackHand = new(-17f, -15f + 3f * wave);
         pose.BatAngle = -1.35f + 0.22f * wave;
         pose.Head = new(0f, 1.5f - 2.5f * hop);
         pose.HeadTilt = 0.07f * MathF.Sin(time * 7f);

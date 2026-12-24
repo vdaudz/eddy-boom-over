@@ -18,8 +18,8 @@ public struct EddyPose
     public Vector2 Hips;        // offset from the rest place
 
     // --- Upper body ---
-    public Vector2 FrontHand;   // from the front shoulder
-    public Vector2 BackHand;    // from the back shoulder
+    public Vector2 FrontHand;   // holds the bat; from EddyArm.FrontShoulder
+    public Vector2 BackHand;    // free hand; from EddyArm.BackShoulder
     public float BatAngle;
     public float BatStow;       // 0 in hand, 1 on the back
     public float Torso;         // lean of the chest in radians, > 0 forward

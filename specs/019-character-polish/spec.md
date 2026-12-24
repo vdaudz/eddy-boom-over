@@ -46,6 +46,7 @@ animation **fluide et réactive** (transitions courtes, inertie des accessoires,
 | CP-15 | la colonne vertébrale (`SpineWarp`) | le torse se penche, se courbe ou s'étire | le torse se **plie progressivement** du bassin à la nuque, sans pli ni déchirure ; droit, il est inchangé ; au-dessus de la nuque, la tête et les épaules restent rigides ; étiré, il s'amincit | `SpineWarpTests.CP15_*` |
 | CP-16 | Eddy au repos, en course, en saut, à la batte | la pose évolue | le bassin et la nuque n'ont pas le même angle (le corps ondule) ; la batte reste exactement sur son angle de référence (CP-07) | `EddyAnimatorTests.CP16_*` |
 | CP-17 | le visage d'Eddy | en jeu | épuré : des yeux, une bouche, des joues ; ni sourcils, ni nez, ni oreilles | manuel (`--charshots`) |
+| CP-18 | les bras d'Eddy | dans toutes les poses | l'épaule part du bord du torse, la manche prolonge la tunique et le bras va d'un seul trait jusqu'à la main ; la main reste à portée (jamais d'étirement), le coude ne saute pas et plie dans un sens naturel ; le bras libre passe devant le corps et balance ; la batte se frappe **à deux mains** | `EddyArmTests.CP18_*` + manuel |
 
 ## Hors périmètre
 - Décor, HUD, objets (TNT, grenades, collectibles), effets, audio.

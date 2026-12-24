@@ -1,5 +1,6 @@
 using EddyBoomOver.Core.Animation;
 using EddyBoomOver.Core.Fx;
+using EddyBoomOver.Core.Geometry;
 using EddyBoomOver.Core.Magic;
 using EddyBoomOver.Core.Player;
 using EddyBoomOver.Core.Progress;
@@ -324,8 +325,8 @@ public partial class PlayerVisual : Node2D
     private static readonly Color Blanket = new("6d7f4b");
     private static readonly Vector2 Waist = new(0f, -38f);
     private static readonly Vector2 Neck = new(3f, -64f);
-    private static readonly Vector2 FrontShoulder = new(5f, -62f);
-    private static readonly Vector2 BackShoulder = new(-11f, -61f);
+    private static readonly Vector2 FrontShoulder = G(EddyArm.FrontShoulder);
+    private static readonly Vector2 BackShoulder = G(EddyArm.BackShoulder);
     private const float SpineLength = 26f;
     private const float LegLength = 27.5f;
 
@@ -361,11 +362,10 @@ public partial class PlayerVisual : Node2D
         var batHand = FrontShoulder + G(p.FrontHand);
         var batAt = batHand.Lerp(new Vector2(-15f, -58f), p.BatStow);
 
-        // --- Behind the torso: stowed bat, backpack, far arm ---
+        // --- Behind the torso: stowed bat, backpack ---
         Paint.Place(this, upper);
         if (stowed) DrawBat(upper, batAt, p.BatAngle);
         DrawPack(upper);
-        if (!climbing) DrawArm(BackShoulder, BackShoulder + G(p.BackHand), 1f, near: false);
 
         // --- Legs: the hips move, the planted foot does not ---
         DrawLeg(xf, G(spine.Map(new(-7f, -37f))), G(p.BackFoot), p.BackTilt, near: false);
@@ -377,68 +377,73 @@ public partial class PlayerVisual : Node2D
         Paint.Unbend();
         Paint.Place(this, upper);
 
-        // --- Head, then the arm holding the bat in front of it ---
-        if (climbing)
+        // --- What is held, the arm that holds it, then the free arm in front of everything ---
+        var grip = Vector2.FromAngle(p.BatAngle);
+        bool defusing = _defuseT >= 0f && !dead && !climbing;
+        if (defusing) DrawPliers(batHand + new Vector2(6f, -1.5f));
+        else if (!stowed)
         {
-            DrawArm(BackShoulder, BackShoulder + G(p.BackHand), 1f, near: false);
+            if (_p.Swing.IsSwinging && !Paint.Inking) DrawSwingSmear(batHand - grip * 22f, p.BatAngle);
+            DrawBat(upper, batAt, p.BatAngle);
         }
-        else if (_defuseT >= 0f && !dead)
-        {
-            DrawArm(FrontShoulder, batHand, -1f, near: true);
-            DrawPliers(batHand + new Vector2(1f, 1f));
-        }
-        else
-        {
-            if (_p.Swing.IsSwinging && !Paint.Inking) DrawSwingSmear(FrontShoulder, p.BatAngle);
-            DrawArm(FrontShoulder, batHand, -1f, near: true, holding: !stowed);
-            if (!stowed)
-            {
-                DrawBat(upper, batAt, p.BatAngle);
-                DrawFist(batHand, Vector2.FromAngle(p.BatAngle), Palette.Skin);
-            }
-        }
+
+        bool bothHands = _p.Swing.IsSwinging && !dead;
+        DrawArm(FrontShoulder, p.FrontHand, near: false, defusing ? Vector2.Right : stowed ? null : grip);
+        DrawArm(BackShoulder, p.BackHand, near: true, bothHands ? grip : defusing ? Vector2.Right : null);
 
         Paint.Place(this, _head);
         DrawHead(dead, helmet);
-        if (!climbing) return;
-        Paint.Place(this, upper);
-        DrawArm(FrontShoulder, FrontShoulder + G(p.FrontHand), -1f, near: true, holding: false);
     }
 
-    /// <summary>Tunic sleeve, bare arm and leather bracer; the elbow is solved from the hand, so both ends stay attached.</summary>
-    private void DrawArm(Vector2 shoulder, Vector2 hand, float bend, bool near, bool holding = true)
+    /// <summary>
+    /// One arm (CP-18): a single curve from the shoulder to the hand. The sleeve continues the tunic, its line only fades in
+    /// away from the shoulder; hand and forearm share one outline.
+    /// </summary>
+    /// <param name="hand">From the shoulder.</param>
+    /// <param name="grip">Direction of the handle held in the fist, null for an empty hand.</param>
+    private void DrawArm(Vector2 shoulder, System.Numerics.Vector2 hand, bool near, Vector2? grip = null)
     {
-        float bone = MathF.Max(11.8f, shoulder.DistanceTo(hand) * 0.5f);
-        var elbow = Paint.Elbow(shoulder, hand, bone, bend);
-        var skin = near ? Palette.Skin : Palette.Skin.Darkened(0.1f);
-        // Longer when it reaches, thinner too.
-        float thick = Mathf.Clamp(MathF.Sqrt(23.6f / (bone * 2f)), 0.84f, 1f) * (near ? 1f : 0.92f);
-        Paint.Limb(this, shoulder, elbow, hand, 9.4f * thick, 7.8f * thick, C(skin), CharacterMaterial.Skin, 2.1f);
-        // Bracer around the forearm.
-        var dir = (hand - elbow).Normalized();
-        Paint.Limb(this, [elbow.Lerp(hand, 0.4f), elbow.Lerp(hand, 0.76f)], 8.8f * thick, 8.6f * thick, C(near ? Palette.Leather : Palette.Leather.Darkened(0.15f)), CharacterMaterial.Leather, 1.6f);
-        if (!near || !holding) DrawFist(hand, dir, skin);
+        var elbow = EddyArm.Elbow(hand);
+        Span<System.Numerics.Vector2> curve = stackalloc System.Numerics.Vector2[13];
+        LimbMesh.Joint(System.Numerics.Vector2.Zero, elbow, hand, curve);
+        Span<Vector2> arm = stackalloc Vector2[curve.Length];
+        for (int i = 0; i < arm.Length; i++) arm[i] = shoulder + G(curve[i]);
+        // Thinner when it reaches far: same volume.
+        float thick = Mathf.Lerp(1.04f, 0.94f, Mathf.Clamp(hand.Length() / EddyArm.Reach, 0f, 1f));
+        var skin = C(near ? Palette.Skin : Palette.Skin.Darkened(0.05f));
+        var cloth = C(near ? Palette.Tunic : Palette.Tunic.Darkened(0.06f));
 
-        // The sleeve flows out of the tunic: same cloth, no line at the shoulder.
-        var cloth = C(near ? Palette.Tunic : Palette.Tunic.Darkened(0.14f));
-        var from = shoulder.Lerp(elbow, near ? 0.22f : 0f);
-        var to = shoulder.Lerp(elbow, 0.62f);
-        Paint.Limb(this, [from, from.Lerp(to, 0.5f), to], 11f, 11.8f, cloth, CharacterMaterial.Cloth, 2.1f, 0.14f, seam: !near);
-        // Only the open end of the sleeve is drawn.
-        if (!near) return;
-        var along = (to - from).Normalized();
-        Span<Vector2> hem = stackalloc Vector2[9];
-        for (int i = 0; i < hem.Length; i++) hem[i] = to + along.Rotated((i - 4) * Mathf.Pi / 8f) * 5.5f;
-        Paint.Line(this, hem, Paint.Seam(cloth), 1.2f);
-    }
+        // Bare forearm and hand.
+        var bare = arm[4..];
+        float w0 = 8.8f * thick, w1 = 7f * thick;
+        var at = arm[^1];
+        var along = (arm[^1] - arm[^4]).Normalized();
+        var turn = (grip ?? along).Angle();
+        var size = grip is null ? new Vector2(6f, 5.2f) : new Vector2(5.8f, 6f);
+        var palm = grip is null ? at + along * 1.6f : at;
+        // The thumb lies on the handle, or in front of the empty hand.
+        var thumb = grip is { } g ? palm + g * 4.4f - along * 0.8f : palm + along.Orthogonal() * -4f + along * 0.6f;
+        // Outlines first, then plain fills over them: no line and no change of light between forearm, palm and thumb.
+        const float light = 0.07f;
+        Paint.Limb(this, bare, w0, w1, skin, CharacterMaterial.Skin, 2.1f, light);
+        Paint.Blob(this, palm, size, skin, CharacterMaterial.Skin, 2.1f, turn, light);
+        Paint.Blob(this, thumb, new Vector2(2.6f, 2.4f), skin, CharacterMaterial.Skin, 2.1f, turn, light);
+        if (!Paint.Inking)
+        {
+            Paint.Limb(this, bare, w0 - 0.6f, w1 - 0.6f, skin, CharacterMaterial.Skin, 0f, light, seam: false);
+            Paint.Blob(this, palm, size - new Vector2(0.8f, 0.8f), skin, CharacterMaterial.Skin, 0f, turn, light, seam: false);
+            Paint.Blob(this, thumb, new Vector2(1.9f, 1.7f), skin, CharacterMaterial.Skin, 0f, turn, light, seam: false);
+            // One line for the closed fingers.
+            var across = Vector2.FromAngle(turn);
+            var side = across.Orthogonal();
+            if (grip is not null) Paint.Line(this, [palm - across * 1.6f + side * 0.2f, palm - across * 1.4f + side * 3.4f], Paint.Seam(skin), 1.1f);
+        }
 
-    private void DrawFist(Vector2 at, Vector2 dir, Color skin)
-    {
-        var col = C(skin);
-        Paint.Blob(this, at, new Vector2(6.4f, 6f), col, CharacterMaterial.Skin, 1.9f, dir.Angle());
-        var n = dir.Orthogonal();
-        // Fingers.
-        Paint.Hatch(this, [at + dir * 1.8f + n * 0.4f, at + dir * 2f + n * 4f, at - dir * 1.4f + n * 0.6f, at - dir * 1.2f + n * 4.2f], Paint.Seam(col), 1.1f);
+        // Sleeve, down to the middle of the upper arm. The outline starts inside the shoulder, where the wider fill hides it.
+        var sleeve = arm[..6];
+        float s0 = 13f, s1 = 11.6f * thick;
+        Paint.Limb(this, sleeve, s0 - 3.4f, s1, cloth, CharacterMaterial.Cloth, 2.1f, 0.12f);
+        Paint.Limb(this, sleeve, s0, Paint.Inking ? s1 : s1 - 0.6f, cloth, CharacterMaterial.Cloth, Paint.Inking ? 2.1f : 0f, 0.12f, seam: false);
     }
 
     /// <summary>Leather pack hanging from the shoulders: swings and bounces after the body.</summary>
@@ -531,7 +536,7 @@ public partial class PlayerVisual : Node2D
         }
 
         // Shoulder strap and belt, with a hammered buckle.
-        Paint.Limb(this, [new(-12.5f, -67f), new(-6.2f, -62.4f), new(0f, -57.4f), new(7f, -52f), new(13.5f, -47f)], 5f, 5f, C(Palette.Leather), CharacterMaterial.Leather, 1.5f);
+        Paint.Limb(this, [new(-5f, -68f), new(0f, -62.6f), new(5f, -57.4f), new(10f, -52.4f), new(14.6f, -48f)], 5f, 5f, C(Palette.Leather), CharacterMaterial.Leather, 1.5f);
         ReadOnlySpan<Vector2> belt =
         [
             new(-17.6f, -48.6f), new(-9f, -48f), new(0f, -47.6f), new(9f, -48f), new(17.4f, -48.8f), new(17.9f, -41.4f), new(9f, -40.6f), new(0f, -40.2f), new(-9f, -40.6f), new(-18f, -41.2f),
@@ -562,7 +567,6 @@ public partial class PlayerVisual : Node2D
         Paint.Poly(this, [J(0f, 0.5f, -1f), J(3f, -6f, -1f), J(15f, -6.5f, -1f), J(24f, -1f, -1f), J(12f, -0.5f, -1f)], Palette.Metal, CharacterMaterial.Metal, 1.8f);
         Paint.Poly(this, [J(0f, -0.5f, 1f), J(12f, 0.5f, 1f), J(24f, 1f, 1f), J(15f, 6.5f, 1f), J(3f, 6f, 1f)], Palette.Metal.Darkened(0.12f), CharacterMaterial.Metal, 1.8f);
         Paint.Blob(this, hand + new Vector2(6f, 0f), new Vector2(2.6f, 2.6f), Palette.Metal, CharacterMaterial.Metal, 1.4f);
-        DrawFist(hand + new Vector2(-6f, 2.5f), Vector2.Right, Palette.Skin);
     }
 
     /// <summary>Head in its own frame: the neck is the pivot, hair and helmet follow.</summary>

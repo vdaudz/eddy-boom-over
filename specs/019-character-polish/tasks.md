@@ -16,7 +16,7 @@ Appels de dessin par personnage (`--charshots`), même pose avant / après :
 
 | Personnage | Avant | Après |
 |---|---:|---:|
-| Eddy | 351 | 143 |
+| Eddy | 351 | 151 |
 | Chat-Bombe | 161 | 60 |
 | Gueule-Plante | 211 | 72 |
 | Pieuvre | 593 | 77 |
@@ -34,6 +34,7 @@ Mesuré en rendu logiciel, dans un conteneur ; pas encore mesuré sur Raspberry 
 
 - [x] Essais comparés en jeu (3 pistes), choix du joueur : contour unique, corps souple, Eddy d'abord
 - [x] Visage épuré : sourcils, nez et oreilles retirés (CP-17)
+- [x] Bras refaits : épaules au bord du torse, un seul trait jusqu'à la main, balancier, frappe à deux mains (CP-18)
 - [x] Tests rouges CP-15, CP-16
 - [x] Core : `SpineWarp`, bassin (`HipTilt`) et étirement dans `EddyPose`
 - [x] Godot : contour unique et trait teinté dans `Paint`, Eddy converti (CP-14)
@@ -44,5 +45,5 @@ Planche (haut : pièces séparées ; bas : un seul tenant) :
 
 ![Eddy d’un seul tenant](../../docs/media/019/eddy-un-seul-tenant.jpg)
 
-Vérifié : 310 tests, `--selftest` 55/55 (aussi en `--fx=low`), `--selftest-hell` 19/19, 143 appels de dessin, 5,0 Ko alloués par image.
+Vérifié : 317 tests, `--selftest` 55/55 (aussi en `--fx=low`), `--selftest-hell` 19/19, 151 appels de dessin, 5,0 Ko alloués par image.
 Non testé sur Raspberry Pi.
