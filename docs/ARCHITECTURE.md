@@ -16,17 +16,20 @@ flowchart LR
     L[Level/LevelLayout · SwampSlice]
     I[Input/DefaultBindings · HoldCombo · InputTimeline]
     K[Camera/CameraFollow]
+    AN[Animation/EddyAnimator · PoseBlend · FollowThrough]
   end
   subgraph Game["game/ (Godot 4.6 .NET)"]
     W[World/GameWorld<br/>ordre de frame fixe]
     B[World/LevelBuilder]
     A[Actors/*Node · PlayerVisual]
+    R[Render/Paint · Toon]
     H[UI/Hud]
     D[Dev/DevDirector<br/>--selftest --screenshots --demo]
     IB[Input/InputBootstrap autoload]
   end
   S --> T --> Core
   L --> B --> A
+  AN --> A --> R
   W --> M & C & E & P & K
   IB --> I
   D --> W

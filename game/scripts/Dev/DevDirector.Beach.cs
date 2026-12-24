@@ -111,6 +111,7 @@ public partial class DevDirector
         await Seconds(0.6f);
         Check("BL-02 spawn on floor", P.IsOnFloor());
         CheckBakedDecorAndSprites();
+        await CheckActorClock();
 
         // Return to sender: wait for a grenade within reach and bat it back.
         var g0 = Grenadier(0);

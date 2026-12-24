@@ -143,6 +143,29 @@ public static class OrganicShape
         }
     }
 
+    /// <summary>
+    /// Rounds a closed polygon with a Catmull-Rom curve through every authored point: <c>dst.Length / points.Length</c>
+    /// samples per side (spec 019). Allocation-free.
+    /// </summary>
+    public static void SmoothClosed(ReadOnlySpan<Vector2> points, Span<Vector2> dst)
+    {
+        int n = points.Length;
+        if (n < 3) return;
+        int per = dst.Length / n;
+        for (int i = 0; i < n; i++)
+        {
+            var p0 = points[(i + n - 1) % n];
+            var p1 = points[i];
+            var p2 = points[(i + 1) % n];
+            var p3 = points[(i + 2) % n];
+            for (int k = 0; k < per; k++)
+            {
+                float t = k / (float)per, t2 = t * t, t3 = t2 * t;
+                dst[i * per + k] = 0.5f * (2f * p1 + (p2 - p0) * t + (2f * p0 - 5f * p1 + 4f * p2 - p3) * t2 + (3f * p1 - p0 - 3f * p2 + p3) * t3);
+            }
+        }
+    }
+
     private static Vector2 FindForward(ReadOnlySpan<Vector2> spine, int index)
     {
         for (int j = index + 1; j < spine.Length; j++)

@@ -92,6 +92,7 @@ public partial class GameWorld : Node2D
 		_rng.Randomize();
 		Layout = LevelCatalog.CreateLayout(_levelId);
 
+		Paint.Preload();
 		AddChild(new BackgroundNode(Layout.Theme) { Name = "Background" });
 		_n = LevelBuilder.Build(this, Layout, MagicTable.PickItem(_rng.Randf()));
 
@@ -129,11 +130,13 @@ public partial class GameWorld : Node2D
 		if (_hitStop.Consume(dt))
 		{
 			Player.Visual.Frozen = true;
+			ActorClock.Frozen = true;
 			ApplyShake(dt);
 			return;
 		}
 
 		Player.Visual.Frozen = false;
+		ActorClock.Frozen = false;
 
 		_fx.BeginFrame();
 		ElapsedTime += dt;
