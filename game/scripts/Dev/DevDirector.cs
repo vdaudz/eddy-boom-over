@@ -158,7 +158,7 @@ public partial class DevDirector : Node
         P.Motor.ForceFacing(facing);
     }
 
-    private void Check(string id, bool ok, string detail = "")
+    internal static void Check(string id, bool ok, string detail = "")
     {
         _checks++;
         GD.Print($"[selftest] {(ok ? "PASS" : "FAIL")} {id} {detail}");
