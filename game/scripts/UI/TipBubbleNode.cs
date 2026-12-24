@@ -7,7 +7,7 @@ using NVec = System.Numerics.Vector2;
 
 namespace EddyBoomOver.Game.UI;
 
-/// <summary>Comic speech bubble attached to an enemy met for the first time (spec 020). Drawn in world space.</summary>
+/// <summary>Comic speech bubble attached to an enemy met for the first time (spec 021). Drawn in world space.</summary>
 public partial class TipBubbleNode : Node2D
 {
     private const int TitleSize = 38;

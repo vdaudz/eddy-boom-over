@@ -2,7 +2,7 @@ using EddyBoomOver.Core.Input;
 
 namespace EddyBoomOver.Core.Tips;
 
-/// <summary>Things explained the first time the player meets them (spec 020).</summary>
+/// <summary>Things explained the first time the player meets them (spec 021).</summary>
 public enum TipSubject { BombCat, BuffCat, Chomper, Octopus, Grenadier, Boss }
 
 /// <param name="Lift">Height of the bubble's tail above the enemy's feet: clears its art, countdown and "!" signs.</param>

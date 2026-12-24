@@ -8,7 +8,7 @@ namespace EddyBoomOver.Core.Tips;
 /// <param name="Revealed">False while it hides: it cannot open a tip, but keeps one already open (AS-06).</param>
 public readonly record struct TipTarget(TipSubject Subject, int Id, Aabb Bounds, bool Revealed = true);
 
-/// <summary>Decides which first-encounter tip is shown, one at a time (spec 020). No allocation per tick.</summary>
+/// <summary>Decides which first-encounter tip is shown, one at a time (spec 021). No allocation per tick.</summary>
 public sealed class TipGuide
 {
     public const float EncounterRange = 900f;

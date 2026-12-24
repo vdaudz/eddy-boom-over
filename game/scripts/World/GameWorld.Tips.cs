@@ -6,7 +6,7 @@ using NVec = System.Numerics.Vector2;
 
 namespace EddyBoomOver.Game.World;
 
-/// <summary>First-encounter tips (spec 020): lists the enemies still in play and lets Core pick one.</summary>
+/// <summary>First-encounter tips (spec 021): lists the enemies still in play and lets Core pick one.</summary>
 public partial class GameWorld
 {
 	private readonly List<TipTarget> _tipTargets = new();

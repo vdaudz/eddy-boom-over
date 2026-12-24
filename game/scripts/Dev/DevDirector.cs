@@ -19,7 +19,7 @@ namespace EddyBoomOver.Game.Dev;
 ///   --fxshots=DIR         close-ups of characters and effects, frame by frame (spec 007)
 ///   --charshots=DIR       close-ups and frame-by-frame strips of the characters of the level (spec 019; run with --fixed-fps 60)
 ///   --magicshots=DIR      magic items and, with --level=P-1, the beach level (specs 016 to 018)
-///   --tipshots=DIR        first-encounter tips of the level, one capture per enemy kind (spec 020)
+///   --tipshots=DIR        first-encounter tips of the level, one capture per enemy kind (spec 021)
 ///   --demo                scripted run through the level (use with --write-movie)
 ///   --magicreel           1-1 detour, then every main magic effect, forced (use with --write-movie)
 ///   --charreel            every move of Eddy in close-up, then the main ones in slow motion (spec 019; use with --write-movie)
@@ -163,7 +163,7 @@ public partial class DevDirector : Node
         P.Motor.ForceFacing(facing);
     }
 
-    private void Check(string id, bool ok, string detail = "")
+    internal static void Check(string id, bool ok, string detail = "")
     {
         _checks++;
         GD.Print($"[selftest] {(ok ? "PASS" : "FAIL")} {id} {detail}");

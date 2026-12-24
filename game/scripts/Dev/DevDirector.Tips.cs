@@ -4,7 +4,7 @@ using Godot;
 
 namespace EddyBoomOver.Game.Dev;
 
-/// <summary>Scenarios and captures for the first-encounter tips (spec 020).</summary>
+/// <summary>Scenarios and captures for the first-encounter tips (spec 021).</summary>
 public partial class DevDirector
 {
     /// <summary>1-1: the first Chat-Bombe is in sight of the spawn.</summary>
