@@ -78,4 +78,46 @@ public class SmoothClosedTests
         for (int i = 0; i < src.Length; i++) Assert.True(Vector2.Distance(src[i], dst[i * 4]) < 0.001f);
         Assert.All(dst, p => Assert.InRange(p.X, -10f, 28f));
     }
+
+    [Fact]
+    public void CP23_One_radius_per_point_makes_a_calf_then_a_paw_in_one_mesh()
+    {
+        Vector2[] spine = [new(0, 0), new(10, 0), new(20, 0), new(30, 0)];
+        float[] radii = [8f, 3f, 5f, 4f];
+        var v = new LimbVertex[LimbMesh.VertexCount(4)];
+        LimbMesh.Build(spine, radii, 2f, v);
+        for (int i = 0; i < 4; i++)
+        {
+            var edge = v[(4 + i) * LimbMesh.Columns + 1]; // ink edge, after the 4 stations of the first cap
+            Assert.Equal(radii[i] + 2f, Vector2.Distance(edge.Position, spine[i]), 0.01f);
+        }
+    }
+
+    [Fact]
+    public void CP23_Linear_radii_give_the_tapered_limb()
+    {
+        Vector2[] spine = [new(0, 0), new(10, 4), new(24, 2)];
+        var a = new LimbVertex[LimbMesh.VertexCount(3)];
+        var b = new LimbVertex[LimbMesh.VertexCount(3)];
+        LimbMesh.Build(spine, 12f, 6f, 2f, a);
+        LimbMesh.Build(spine, [6f, 4.5f, 3f], 2f, b);
+        Assert.Equal(a, b);
+    }
+
+    [Fact]
+    public void CP23_A_tube_goes_through_every_joint()
+    {
+        Vector2[] joints = [new(0, 0), new(10, 8), new(20, -4)];
+        float[] radii = [6f, 9f, 2f];
+        Span<Vector2> spine = stackalloc Vector2[LimbMesh.TubePoints(3)];
+        Span<float> r = stackalloc float[spine.Length];
+        LimbMesh.Tube(joints, radii, spine, r);
+        for (int i = 0; i < 3; i++)
+        {
+            Assert.Equal(joints[i], spine[i * LimbMesh.TubeSteps]);
+            Assert.Equal(radii[i], r[i * LimbMesh.TubeSteps]);
+        }
+
+        foreach (float x in r) Assert.InRange(x, 2f, 9f);
+    }
 }

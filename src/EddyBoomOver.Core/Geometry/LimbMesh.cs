@@ -54,11 +54,49 @@ public static class LimbMesh
     public static void Joint(Vector2 a, Vector2 joint, Vector2 b, Span<Vector2> dst) =>
         OrganicShape.SampleQuadratic(a, 2f * joint - (a + b) * 0.5f, b, dst);
 
+    /// <summary>Spine samples per joint of a <see cref="Tube"/>.</summary>
+    public const int TubeSteps = 6;
+
+    public static int TubePoints(int joints) => (joints - 1) * TubeSteps + 1;
+
+    /// <summary>Smooth spine through every joint, with the radius eased from one joint to the next (CP-23).</summary>
+    /// <param name="spine">At least <see cref="TubePoints"/> long, like <paramref name="r"/>.</param>
+    public static void Tube(ReadOnlySpan<Vector2> joints, ReadOnlySpan<float> radii, Span<Vector2> spine, Span<float> r)
+    {
+        int n = joints.Length;
+        for (int i = 0; i < n - 1; i++)
+        {
+            Vector2 p1 = joints[i], p2 = joints[i + 1];
+            var p0 = i > 0 ? joints[i - 1] : 2f * p1 - p2;
+            var p3 = i < n - 2 ? joints[i + 2] : 2f * p2 - p1;
+            for (int k = 0; k < TubeSteps; k++)
+            {
+                float t = k / (float)TubeSteps, t2 = t * t, t3 = t2 * t;
+                spine[i * TubeSteps + k] = 0.5f * (2f * p1 + (p2 - p0) * t + (2f * p0 - 5f * p1 + 4f * p2 - p3) * t2 + (3f * p1 - p0 - 3f * p2 + p3) * t3);
+                r[i * TubeSteps + k] = radii[i] + (radii[i + 1] - radii[i]) * t2 * (3f - 2f * t);
+            }
+        }
+
+        spine[(n - 1) * TubeSteps] = joints[n - 1];
+        r[(n - 1) * TubeSteps] = radii[n - 1];
+    }
+
     /// <param name="dst">At least <see cref="VertexCount"/> vertices.</param>
     public static void Build(ReadOnlySpan<Vector2> spine, float widthStart, float widthEnd, float outline, Span<LimbVertex> dst)
     {
         int n = spine.Length;
         if (n < 2) throw new ArgumentException("a limb needs at least 2 points", nameof(spine));
+        Span<float> radii = n <= 64 ? stackalloc float[n] : new float[n];
+        for (int i = 0; i < n; i++) radii[i] = (widthStart + (widthEnd - widthStart) * (i / (float)(n - 1))) * 0.5f;
+        Build(spine, radii, outline, dst);
+    }
+
+    /// <param name="radii">Half width of the limb at each point of the spine.</param>
+    public static void Build(ReadOnlySpan<Vector2> spine, ReadOnlySpan<float> radii, float outline, Span<LimbVertex> dst)
+    {
+        int n = spine.Length;
+        if (n < 2) throw new ArgumentException("a limb needs at least 2 points", nameof(spine));
+        if (radii.Length < n) throw new ArgumentException("one radius per point", nameof(radii));
         if (dst.Length < VertexCount(n)) throw new ArgumentException("vertex buffer too small", nameof(dst));
 
         // Unit normals, safe against coincident points.
@@ -71,8 +109,7 @@ public static class LimbMesh
         {
             var normal = ribbon[n * 2 - 1 - i] - spine[i];
             var forward = new Vector2(normal.Y, -normal.X);
-            float t = i / (float)(n - 1);
-            float r = MathF.Max(0.25f, (widthStart + (widthEnd - widthStart) * t) * 0.5f);
+            float r = MathF.Max(0.25f, radii[i]);
             if (i > 0) along += Vector2.Distance(spine[i - 1], spine[i]);
 
             if (i == 0)
