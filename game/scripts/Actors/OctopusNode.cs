@@ -18,7 +18,10 @@ public partial class OctopusNode : Node2D, IAnimatedActor
 
     private float _time;
     private float _anim;
-    private float _height; // eased, so the rise stays smooth when the screen refreshes faster than the simulation
+    // The body bursts out, overshoots and settles; the tentacles follow it, tips last (CP-19, CP-20).
+    private Elastic _height = new(3.6f, 0.42f), _reach = new(3f, 0.38f), _tips = new(2.4f, 0.34f), _sway = new(1.6f, 0.4f);
+    private readonly SquashStretch _flesh = new(3.2f, 0.24f);
+    private OctopusPhase _shown;
     private float _dripClock;
     private OctopusPhase _lastPhase;
     private LevelTheme _theme = LevelTheme.Swamp;
@@ -40,7 +43,6 @@ public partial class OctopusNode : Node2D, IAnimatedActor
     private Color SplashColor => Liquid.Of(_theme).Surface;
     private Color FoamColor => Liquid.Of(_theme).Foam;
     private Color SuckerColor => _theme == LevelTheme.Hell ? Palette.EmberGlow : Palette.Sucker;
-    private Color SlimeColor => _theme == LevelTheme.Hell ? Palette.LavaSurface : Palette.Slime;
 
     public void Tick(float dt)
     {
@@ -80,7 +82,20 @@ public partial class OctopusNode : Node2D, IAnimatedActor
     {
         float dt = ActorClock.Step(delta);
         _anim += dt;
-        _height = Damp.To(_height, Model.Height, 55f, dt);
+        var phase = Model.Phase;
+        if (_shown != phase)
+        {
+            if (phase == OctopusPhase.Rising) _flesh.Kick(8f);
+            else if (phase == OctopusPhase.Up) _flesh.Kick(-4f);
+            else if (phase == OctopusPhase.Sinking) _flesh.Kick(-3f);
+            _shown = phase;
+        }
+
+        _height.Update(dt, phase == OctopusPhase.Sinking ? Model.Height : MathF.Min(1f, Model.Height * 1.5f));
+        _reach.Update(dt, Model.Height);
+        _tips.Update(dt, _reach.Value);
+        _sway.Update(dt, MathF.Sin(_anim * 2.1f));
+        _flesh.Update(dt, 1f + 0.05f * MathF.Sin(_anim * 4.2f) + (phase == OctopusPhase.Rising ? 0.18f : phase == OctopusPhase.Sinking ? -0.12f : 0f));
         OnScreen.RedrawIfVisible(this, CullBounds);
     }
 
@@ -90,7 +105,7 @@ public partial class OctopusNode : Node2D, IAnimatedActor
 
     public override void _Draw()
     {
-        float h = _height;
+        float h = Mathf.Clamp(_reach.Value, 0f, 1.12f);
         var phase = Model.Phase;
         var bodyCol = BodyColor;
         var darkCol = BodyDark;
@@ -111,7 +126,7 @@ public partial class OctopusNode : Node2D, IAnimatedActor
             DrawSetTransform(Vector2.Zero, 0f, Vector2.One);
         }
 
-        if (h <= 0.01f) return;
+        if (h <= 0.01f && _height.Value <= 0.01f) return;
 
         // Concentric surface ripple ellipses around the emerging mantle and tentacles.
         float ripPulse = 0.5f + 0.5f * MathF.Sin(_anim * 3.2f);
@@ -131,106 +146,121 @@ public partial class OctopusNode : Node2D, IAnimatedActor
             Toon.Closed(this, tRip, foamCol with { A = 0.42f * h }, 1.6f);
         }
 
-        // Smooth tapered tentacles curling naturally into integrated spiral tips.
-        float[] xs = TentacleX;
-        Span<Vector2> spine = stackalloc Vector2[20];
-        Span<Vector2> cups = stackalloc Vector2[9];
-        Span<float> cupR = stackalloc float[9];
-        for (int t = 0; t < xs.Length; t++)
-        {
-            float len = Octopus.Reach * h * (t is 1 or 2 ? 1f : 0.82f);
-            float side = t < 2 ? -1f : 1f;
-            for (int i = 0; i < 11; i++)
-            {
-                float k = i / 10f;
-                float wave = MathF.Sin(_anim * 7f + t * 1.3f + k * 4f) * 18f * k;
-                spine[i] = new Vector2(xs[t] + wave + side * 22f * k * k, 30f - len * k);
-            }
-
-            // The tip keeps going and curls tighter and tighter; it opens and closes with the wave.
-            float heading = (spine[10] - spine[9]).Angle();
-            float curl = 0.36f + 0.05f * MathF.Sin(_anim * 5f + t);
-            for (int i = 11; i < spine.Length; i++)
-            {
-                heading += side * (curl + 0.045f * (i - 11));
-                spine[i] = spine[i - 1] + Vector2.FromAngle(heading) * (9.5f - 0.42f * (i - 11)) * h;
-            }
-
-            Paint.Limb(this, spine, 31f, 6f, t is 0 or 3 ? bodyCol.Darkened(0.1f) : bodyCol, CharacterMaterial.Slick, 2.8f, 0.36f, 90f);
-
-            // Cup-like suckers along the inner edge: rim, cup, hollow.
-            for (int i = 1; i < 10; i++)
-            {
-                float w = Mathf.Lerp(31f, 6f, i / 13f);
-                cups[i - 1] = spine[i].Lerp(spine[i + 1], 0.5f) + new Vector2(-side * w * 0.29f, 0f);
-                cupR[i - 1] = MathF.Max(2.2f, w * 0.17f);
-            }
-
-            Paint.Discs(this, cups, cupR, 1.3f, darkCol.Darkened(0.35f));
-            Paint.Discs(this, cups, cupR, 0f, suckerCol);
-            for (int i = 0; i < cups.Length; i++) cupR[i] *= 0.45f;
-            Paint.Discs(this, cups, cupR, 0f, darkCol with { A = 0.75f });
-        }
-
-        // Bulbous pear-shaped mantle emerging from the acid / lava.
-        float headY = 70f - 120f * h + 2.5f * MathF.Sin(_anim * 2.4f);
-        float puff = 1f + 0.02f * MathF.Sin(_anim * 2.4f - 0.8f);
-        Span<Vector2> mantle = stackalloc Vector2[20];
-        Toon.Cubic(mantle[..9], new(-86f, headY + 34f), new(-94f * puff, headY - 36f), new(-52f * puff, headY - 82f), new(0f, headY - 82f));
-        Span<Vector2> cubic = stackalloc Vector2[9];
-        Toon.Cubic(cubic, new(0f, headY - 82f), new(52f * puff, headY - 82f), new(94f * puff, headY - 36f), new(86f, headY + 34f));
-        cubic[1..].CopyTo(mantle[9..17]);
-        mantle[17] = new(54f, headY + 58f);
-        mantle[18] = new(0f, headY + 62f);
-        mantle[19] = new(-54f, headY + 58f);
-        // The skin pattern is anchored to the head: it rises with it.
-        Paint.Poly(this, mantle, bodyCol, CharacterMaterial.Slick, 3.2f, 0f, 0.36f, Paint.BigTile, new Vector2(0f, headY));
-        Toon.Glint(this, new Vector2(-46f, headY - 48f), new Vector2(-18f, headY - 64f), 8f, 0.32f);
-
-        // Toad-like spots: dark pits with a lit lower lip.
-        Span<Vector2> spots = [new(-46f, headY - 30f), new(42f, headY - 44f), new(25f, headY - 61f), new(-62f, headY - 8f), new(64f, headY - 14f), new(-58f, headY + 32f), new(60f, headY + 30f), new(-26f, headY - 50f)];
-        ReadOnlySpan<float> spotR = [8f, 6.5f, 4.5f, 4.6f, 5f, 5.6f, 6.4f, 3.6f];
-        for (int i = 0; i < spots.Length; i++) spots[i] += new Vector2(0.8f, 1.4f);
-        Paint.Discs(this, spots, spotR, 0.6f, bodyCol.Lightened(0.3f) with { A = 0.7f });
-        for (int i = 0; i < spots.Length; i++) spots[i] -= new Vector2(0.8f, 1.4f);
-        Paint.Discs(this, spots, spotR, 0f, darkCol);
-
-        // Dripping slime / magma along the crown.
-        float dLen = 14f + 5f * MathF.Sin(_anim * 3f);
-        Paint.Limb(this, [new(-14f, headY - 77f), new(-14.6f, headY - 77f + dLen * 0.5f), new(-14f, headY - 77f + dLen)], 4f, 6.6f, SlimeColor, CharacterMaterial.Slick, 1.2f, 0.3f);
-        Paint.Limb(this, [new(8f, headY - 78f), new(8f, headY - 78f + dLen * 0.55f)], 3.6f, 5f, SlimeColor, CharacterMaterial.Slick, 1.2f, 0.3f);
-
-        // Three yellow eyes under thick angry brow ridges; they blink one after the other.
-        var look = new Vector2(MathF.Sin(_anim * 1.5f), 0.3f);
-        DrawEye(new Vector2(-34f, headY - 6f), 14.5f, look, 0f, bodyCol);
-        DrawEye(new Vector2(0f, headY - 22f), 17f, look, 0.06f, bodyCol);
-        DrawEye(new Vector2(34f, headY - 6f), 14.5f, look, 0.12f, bodyCol);
-        Paint.Limb(this, [new(-54f, headY - 25f), new(-38f, headY - 21f), new(-20f, headY - 12f)], 5f, 7f, darkCol, CharacterMaterial.Slick, 2f);
-        Paint.Limb(this, [new(54f, headY - 25f), new(38f, headY - 21f), new(20f, headY - 12f)], 5f, 7f, darkCol, CharacterMaterial.Slick, 2f);
-
-        // Fleshy O-shaped roaring mouth with dark throat.
-        float my = 11f + 5f * MathF.Sin(_anim * 5f);
-        var lips = new Vector2(0f, headY + 30f);
-        Paint.Blob(this, lips, new Vector2(21f, my + 5f), darkCol, CharacterMaterial.Slick, 2.4f, 0f, 0.34f);
-        Paint.Oval(this, lips, new Vector2(14.5f, my), Palette.Mouth, 2f);
-        this.SpanColoredPolygon(Toon.EllipsePoints(stackalloc Vector2[12], lips + new Vector2(0f, -my * 0.2f), new Vector2(10f, my * 0.6f)), Palette.Mouth.Darkened(0.5f));
-        this.SpanColoredPolygon(Toon.EllipsePoints(stackalloc Vector2[12], lips + new Vector2(0f, my * 0.58f), new Vector2(8f, my * 0.3f)), Palette.Pink.Darkened(0.12f));
+        // One silhouette, then the flesh over it (CP-24).
+        var head = HeadAt;
+        Paint.BeginInk();
+        DrawBody(h, head, bodyCol, darkCol, suckerCol);
+        Paint.BeginFill(this, new Vector2(0f, head.Y - 20f), 150f);
+        DrawBody(h, head, bodyCol, darkCol, suckerCol);
+        Paint.End();
+        DrawSetTransform(Vector2.Zero, 0f, Vector2.One);
     }
 
-    private void DrawEye(Vector2 at, float r, Vector2 look, float delay, Color lid)
+    /// <summary>The head sways against the tentacles, like a dancer.</summary>
+    private Vector2 HeadAt => new(-9f * _sway.Value, 76f - 124f * Mathf.Clamp(_height.Value, 0f, 1.15f));
+
+    private void DrawBody(float h, Vector2 head, Color body, Color dark, Color sucker)
     {
-        float cycle = (_anim * 0.28f + delay) % 1f;
-        float open = cycle < 0.94f ? 1f : MathF.Abs(cycle - 0.97f) / 0.03f;
-        Paint.Oval(this, at, new Vector2(r, r), open < 0.12f ? lid.Darkened(0.12f) : Palette.CatEye, 2.6f);
-        if (open < 0.12f)
+        // Back pair, head, then the front pair growing out of the shoulders.
+        DrawTentacle(1, h, head, body.Darkened(0.12f), dark, sucker, melt: 0f);
+        DrawTentacle(2, h, head, body.Darkened(0.12f), dark, sucker, melt: 0f);
+        DrawHead(head, body, dark);
+        DrawTentacle(0, h, head, body, dark, sucker, melt: 0.2f);
+        DrawTentacle(3, h, head, body, dark, sucker, melt: 0.2f);
+    }
+
+    private void DrawTentacle(int t, float h, Vector2 head, Color fill, Color dark, Color sucker, float melt)
+    {
+        if (h < 0.05f) return;
+        float side = t < 2 ? -1f : 1f, x = TentacleX[t];
+        bool outer = t is 0 or 3;
+        float len = Octopus.Reach * h * (outer ? 0.84f : 1f);
+        Paint.Place(this, Transform2D.Identity);
+
+        // A wave travels from the shoulder to the tip and grows on the way; the tips hang behind when the body shoots up.
+        const int count = 21;
+        Span<Vector2> spine = stackalloc Vector2[count];
+        Span<float> radii = stackalloc float[count];
+        float behind = _reach.Value - _tips.Value;
+        var root = outer ? new Vector2(side * 58f + head.X, head.Y + 34f) : new Vector2(x + head.X * 0.5f, MathF.Max(34f, head.Y + 40f));
+        for (int i = 0; i < 12; i++)
         {
-            DrawLine(at + new Vector2(-r * 0.8f, 0f), at + new Vector2(r * 0.8f, 0f), Palette.Ink, 2.6f, true);
-            return;
+            float k = i / 11f;
+            float wave = MathF.Sin(_anim * 5.2f - k * 4.4f + t * 1.7f) * (4f + 20f * k) * k;
+            float lean = 14f * _sway.Value * k * k;
+            var up = new Vector2(x + wave + lean + side * 24f * k * k, 34f - len * k);
+            // The outer arms first bow out from the shoulder, then go up.
+            float grow = Damp.Step(0f, outer ? 0.46f : 0.12f, k);
+            spine[i] = root.Lerp(up, grow) + new Vector2(side * (outer ? 20f : 0f) * MathF.Sin(MathF.PI * MathF.Min(1f, k * 2.4f)) * (1f - grow * 0.5f), outer ? 12f * MathF.Sin(MathF.PI * MathF.Min(1f, k * 3f)) : 0f);
         }
 
-        this.SpanColoredPolygon(Toon.EllipsePoints(stackalloc Vector2[14], at + new Vector2(0f, r * 0.5f), new Vector2(r * 0.72f, r * 0.42f)), Palette.White with { A = 0.35f });
-        var pupil = at + look.LimitLength(1f) * r * 0.36f;
-        this.SpanColoredPolygon(Toon.EllipsePoints(stackalloc Vector2[14], pupil, new Vector2(r * 0.42f, r * 0.42f * open)), Palette.Ink);
-        DrawCircle(pupil + new Vector2(-r * 0.14f, -r * 0.16f * open), r * 0.14f, Palette.White);
+        // The tip keeps going and curls; it unrolls when it lags, and clenches when it catches up.
+        float heading = (spine[11] - spine[10]).Angle();
+        float curl = 0.36f + 0.09f * MathF.Sin(_anim * 5.2f - 5.2f + t * 1.7f) - 1.1f * behind;
+        for (int i = 12; i < count; i++)
+        {
+            heading += side * (curl + 0.045f * (i - 12));
+            spine[i] = spine[i - 1] + Vector2.FromAngle(heading) * (9.6f - 0.42f * (i - 12)) * MathF.Min(1f, h + 0.2f);
+        }
+
+        for (int i = 0; i < count; i++)
+        {
+            float k = i / (count - 1f);
+            radii[i] = Mathf.Lerp(outer ? 19f : 17f, 3.6f, MathF.Pow(k, 0.85f)) * (1f - 0.12f * (h - 1f));
+        }
+
+        Paint.Flesh(this, spine, radii, fill, CharacterMaterial.Slick, 3f, 0.36f, 100f, true, melt);
+        if (Paint.Inking) return;
+
+        // Suckers along the inner edge: rim, cup.
+        Span<Vector2> cups = stackalloc Vector2[7];
+        Span<float> cupR = stackalloc float[7];
+        for (int i = 0; i < cups.Length; i++)
+        {
+            int j = 4 + i * 2;
+            var along = (spine[j + 1] - spine[j - 1]).Normalized();
+            cups[i] = spine[j] + along.Orthogonal() * (side * radii[j] * 0.5f);
+            cupR[i] = MathF.Max(1.8f, radii[j] * 0.34f);
+        }
+
+        Paint.Discs(this, cups, cupR, 0f, sucker);
+        for (int i = 0; i < cups.Length; i++) cupR[i] *= 0.45f;
+        Paint.Discs(this, cups, cupR, 0f, dark with { A = 0.7f });
+    }
+
+    private void DrawHead(Vector2 head, Color body, Color dark)
+    {
+        // Head space: the origin is the chin. Squash and stretch lift the crown; the crown sways after the chin.
+        var place = new Transform2D(0.05f * _sway.Value - 0.012f * _sway.Velocity, new Vector2(_flesh.Width, _flesh.Height), 0.1f * _sway.Value, head + new Vector2(0f, 46f));
+        Paint.Place(this, place);
+        // Pear-shaped mantle flowing into the shoulders.
+        Paint.Smooth(this,
+        [
+            new(0f, -130f), new(38f, -122f), new(68f, -96f), new(80f, -60f), new(76f, -28f), new(92f, 0f), new(60f, 22f), new(0f, 26f),
+            new(-60f, 22f), new(-92f, 0f), new(-76f, -28f), new(-80f, -60f), new(-68f, -96f), new(-38f, -122f),
+        ], body, CharacterMaterial.Slick, 3.2f, 0f, 0.36f, Paint.BigTile);
+        Paint.Glint(this, new Vector2(-52f, -92f), new Vector2(-26f, -112f), 8f, 0.3f);
+        Paint.Discs(this, [new(46f, -100f), new(27f, -114f), new(62f, -74f), new(-64f, -62f), new(-48f, -80f)], [7f, 4.6f, 5f, 5.4f, 3.6f], 0f, dark with { A = 0.7f });
+
+        // Three eyes under heavy lids: the lids alone tell its mood.
+        var look = new Vector2(MathF.Sin(_anim * 1.5f), 0.35f);
+        float rage = Model.Phase == OctopusPhase.Rising ? 0f : 0.34f;
+        Eye(new Vector2(-33f, -56f), 16f, 0f, 0.42f);
+        Eye(new Vector2(33f, -56f), 16f, 0.12f, -0.42f);
+        Eye(new Vector2(0f, -77f), 18f, 0.06f, 0f);
+
+        // Roaring mouth, dragged down by the jaw.
+        float roar = 0.5f + 0.5f * MathF.Sin(_anim * 4.2f - 0.6f), my = 9f + 9f * roar, mx = 24f - 4f * roar;
+        var m = new Vector2(0f, -27f);
+        Paint.Smooth(this, [m + new Vector2(-mx, 0f), m + new Vector2(-mx * 0.4f, -5f), m + new Vector2(mx * 0.4f, -5f), m + new Vector2(mx, 0f), m + new Vector2(mx * 0.7f, my), m + new Vector2(0f, my * 1.35f), m + new Vector2(-mx * 0.7f, my)],
+            Palette.Mouth.Darkened(0.25f), CharacterMaterial.Slick, 4.4f, 0f, 0.2f);
+        Paint.Patch(this, Toon.EllipsePoints(stackalloc Vector2[14], m + new Vector2(0f, my * 0.92f), new Vector2(mx * 0.52f, my * 0.32f)), Palette.Pink.Darkened(0.08f));
+
+        void Eye(Vector2 at, float r, float delay, float tilt)
+        {
+            float cycle = (_anim * 0.28f + delay) % 1f;
+            float blink = cycle < 0.94f ? 0f : 1f - MathF.Abs(cycle - 0.97f) / 0.03f;
+            CartoonEye.Draw(this, at, new Vector2(r, r * 1.04f), new Gaze(look, MathF.Max(rage, blink), tilt, 0.4f), Palette.CatEye, body.Darkened(0.14f), CharacterMaterial.Slick, 2.7f);
+        }
     }
 }

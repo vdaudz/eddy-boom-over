@@ -256,7 +256,7 @@ public partial class PlayerVisual : Node2D
         var xf = Transform2D.Identity.Translated(-pivot).Rotated(spin).Translated(pivot + new Vector2(0f, bob))
             .Scaled(new Vector2(sx * _turn.ScaleX * pop, sy * pop) * _formScale);
         DrawSetTransformMatrix(xf);
-        if (_p.Magic.IsMonster) DrawMonster(onFloor, running);
+        if (_p.Magic.IsMonster) DrawMonster(xf, onFloor, running);
         else PaintBody(xf);
         DrawSetTransformMatrix(xf);
         if (_magicT > 0f) MagicArt.Draw(this, _magicKind, new Vector2(34f, -92f - 14f * MathF.Sin(_magicT * MathF.PI)), 0.85f * MathF.Min(1f, _magicT * 5f));
@@ -270,16 +270,33 @@ public partial class PlayerVisual : Node2D
     }
 
     /// <summary>MG-08: purple monster still wearing the golden helmet.</summary>
-    private void DrawMonster(bool onFloor, bool running)
+    private void DrawMonster(Transform2D place, bool onFloor, bool running)
     {
-        float s = running ? MathF.Sin(_anim.RunPhase) : 0f;
-        float up = onFloor ? 0f : -36f;
-        MonsterArt.Draw(this, Palette.Tunic.Lightened(0.12f), _time, running ? _anim.RunPhase : 0f, 0.55f + 0.45f * MathF.Sin(_time * 9f),
-            new Vector2(1f, 0f), new Vector2(-48f + 8f * s, -44f + up), new Vector2(52f - 8f * s, -50f + up));
-        DrawHorn(new Vector2(-24f, -98f), -1f);
-        DrawHorn(new Vector2(24f, -98f), 1f);
-        Toon.Poly(this, [new(-26f, -94f), new(-20f, -112f), new(0f, -120f), new(20f, -112f), new(26f, -94f)], Palette.Helmet, 2.8f);
-        DrawLine(new Vector2(-25f, -96f), new Vector2(25f, -96f), Palette.HelmetDark, 6f, true);
+        // The whole lump stomps: shoulders against hips, belly behind.
+        float phase = _anim.RunPhase, run = running ? 1f : 0f, s = MathF.Sin(phase) * run;
+        float squash = (onFloor ? 1f + 0.05f * MathF.Sin(phase * 2f) * run + 0.03f * MathF.Sin(_time * 4f) : 1.1f), up = onFloor ? 0f : -40f;
+        var spine = new Core.Animation.SpineWarp(MonsterArt.Waist, MonsterArt.SpineLength, new(3f * s, 0f), 0.08f * s, 0.16f * run + 0.1f * MathF.Sin(phase - 0.9f) * run, squash);
+        Vector2 Foot(float offset, float x) => running ? new Vector2(x, 0f) + G(Core.Animation.Stride.Foot(phase / Mathf.Tau + offset, 0.4f, 19f, 13f)) : new Vector2(x, onFloor ? 0f : -7f);
+        var pose = new MonsterPose(spine, new Vector2(-48f + 14f * s, -40f + up - 6f * s), new Vector2(50f - 16f * s, -46f + up + 6f * s), Foot(0f, -16f), Foot(0.5f, 16f),
+            0.55f + 0.45f * MathF.Sin(_time * 9f), new Vector2(1f, 0f), 0.24f, -5f * MathF.Sin(phase - 1.4f) * run, false);
+        var skin = Palette.Tunic.Lightened(0.12f);
+        Paint.BeginInk();
+        Lump();
+        Paint.BeginFill(this, place * new Vector2(0f, -58f), 66f);
+        Lump();
+        Paint.End();
+        DrawSetTransformMatrix(place);
+
+        void Lump()
+        {
+            MonsterArt.Body(this, place, skin, _time, pose);
+            Paint.Place(this, place * Paint.On(spine, new Vector2(0f, -96f)));
+            DrawHorn(new Vector2(-24f, 0f), -1f);
+            DrawHorn(new Vector2(25f, 0f), 1f);
+            Paint.Smooth(this, [new(-29f, 3f), new(-25f, -14f), new(-10f, -23f), new(10f, -23f), new(25f, -14f), new(30f, 3f), new(0f, 6f)], Palette.Helmet, CharacterMaterial.Metal, 2.8f, 0f, 0.4f);
+            Paint.Limb(this, [new(-28f, 1f), new(0f, 4f), new(29f, 1f)], 6f, 6f, Palette.HelmetDark, CharacterMaterial.Metal, 1.4f);
+            MonsterArt.FrontArm(this, place, skin, pose);
+        }
     }
 
     private void DrawPotionAura()
@@ -514,7 +531,7 @@ public partial class PlayerVisual : Node2D
     private void DrawTunic(float bend)
     {
         var hem = G(_hem.Offset);
-        Vector2 H(float x, float y, float k) => new(x + hem.X * k, y + Mathf.Clamp(hem.Y, -7f, 2.5f) * k);
+        Vector2 H(float x, float y, float k) => new(x + hem.X * k, y + Mathf.Clamp(hem.Y, -6.2f, 2.5f) * k);
         ReadOnlySpan<Vector2> tunic =
         [
             new(-15f, -67f), new(-8f, -70f), new(8f, -70f), new(15f, -67f), new(17f, -61f), new(17.2f, -55f), new(16.6f, -50f), new(16.8f, -45f), new(18f, -40f),

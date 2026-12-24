@@ -83,6 +83,13 @@ public static partial class Paint
 
     public static void Unbend() => _bending = false;
 
+    /// <summary>Frame riding on a bent body: what stands there (eye, belt buckle, cap) moves and turns with the flesh.</summary>
+    public static Transform2D On(in SpineWarp spine, Vector2 at)
+    {
+        var m = spine.Map(new NVec(at.X, at.Y));
+        return new Transform2D(spine.AngleAt(at.Y), new Vector2(m.X, m.Y));
+    }
+
     /// <summary>Line between two parts: a deep shade of the part itself, never black.</summary>
     public static Color Seam(Color fill) => fill.Darkened(0.6f).Lerp(Palette.Ink, 0.25f) with { A = 0.85f * fill.A };
 

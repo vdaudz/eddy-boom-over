@@ -29,6 +29,9 @@ public static class Palette
 
     public static readonly Color Plant = new("5dbb3f");
     public static readonly Color PlantDark = new("3c8a2a");
+    public static readonly Color PlantLip = new("93dc5c");
+    public static readonly Color PlantTongue = new("ee3b34");
+    public static readonly Color PlantSoil = new("5f3f27");
     public static readonly Color Mouth = new("b8233a");
 
     public static readonly Color Stone = new("8d877b");

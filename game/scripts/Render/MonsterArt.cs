@@ -1,119 +1,125 @@
+using EddyBoomOver.Core.Animation;
 using EddyBoomOver.Core.Fx;
 using Godot;
+using NVec = System.Numerics.Vector2;
 
 namespace EddyBoomOver.Game.Render;
 
-/// <summary>Lumpy one-tooth monster, facing right with the feet at (0,0): grenadiers and the "Monstre" potion.</summary>
+/// <summary>Whole-body pose of the monster, facing right with the ground at Y = 0. Hands and feet are where they really are, after the body has bent.</summary>
+public readonly record struct MonsterPose(SpineWarp Spine, Vector2 HandL, Vector2 HandR, Vector2 FootL, Vector2 FootR, float Mouth, Vector2 Look, float Lid, float Belly, bool Dazed);
+
+/// <summary>
+/// One-tooth monster (grenadiers and the "Monstre" potion), drawn as a single lump of flesh that bends from the hips to the crown (CP-24).
+/// To be called between <see cref="Paint.BeginInk"/> and <see cref="Paint.End"/>; the front arm comes separately, over the accessories.
+/// </summary>
 public static class MonsterArt
 {
-    /// <param name="step">Walk phase in radians.</param>
-    /// <param name="mouth">0 = grumpy, 1 = roaring.</param>
-    /// <param name="handL">Back hand, local.</param>
-    /// <param name="handR">Front hand, local.</param>
-    public static void Draw(CanvasItem c, Color body, float time, float step, float mouth, Vector2 look, Vector2 handL, Vector2 handR, bool dazed = false)
+    private const float InkWidth = 2.8f, Grain = 78f;
+    public static readonly NVec Waist = new(0f, -24f);
+    public const float SpineLength = 72f;
+
+    /// <summary>Front shoulder, before the body bends.</summary>
+    public static readonly Vector2 Shoulder = new(32f, -50f);
+
+    public static void Body(CanvasItem c, Transform2D place, Color body, float time, in MonsterPose p)
     {
-        var dark = body.Darkened(0.28f);
-        float breathe = 1.5f * MathF.Sin(time * 3.5f);
+        var far = body.Darkened(0.18f);
+        Paint.Place(c, place);
+        Leg(c, p.Spine, new Vector2(-15f, -26f), p.FootL, far, 0f);
+        Leg(c, p.Spine, new Vector2(16f, -26f), p.FootR, body.Darkened(0.06f), 0f);
+        Arm(c, p.Spine, new Vector2(-30f, -60f), p.HandL, far, -1f, 0f);
+        // Under the body too: the shoulder that melts over it always has flesh behind.
+        if (!Paint.Inking) Arm(c, p.Spine, Shoulder, p.HandR, body, 1f, 0f);
 
-        for (int leg = -1; leg <= 1; leg += 2)
+        // Pear: heavy belly that jiggles, narrow crown.
+        float b = p.Belly;
+        Paint.Bend(p.Spine);
+        Paint.Smooth(c,
+        [
+            new(2f, -106f), new(18f, -101f), new(28f, -86f), new(34f, -64f), new(43f + b, -42f), new(38f + b, -22f), new(20f, -12f),
+            new(-2f, -11f), new(-24f, -13f), new(-40f + b, -24f), new(-42f + b, -44f), new(-34f, -66f), new(-26f, -88f), new(-14f, -102f),
+        ], body, CharacterMaterial.Leather, InkWidth, 0.4f, 0.34f, Grain, new Vector2(0f, -57f));
+        Paint.Patch(c, Toon.EllipsePoints(stackalloc Vector2[20], new Vector2(9f + b, -28f), new Vector2(25f, 12f)), body.Lightened(0.22f) with { A = 0.5f });
+        Paint.Unbend();
+        ReadOnlySpan<Vector2> spots = [new(-27f, -50f), new(-20f, -34f), new(-24f, -72f)];
+        for (int i = 0; i < 3 && !Paint.Inking; i++)
         {
-            float swing = MathF.Sin(step + (leg > 0 ? 0f : MathF.PI)) * 12f;
-            float lift = MathF.Max(0f, MathF.Cos(step + (leg > 0 ? 0f : MathF.PI))) * (step == 0f ? 0f : 8f);
-            var foot = new Vector2(leg * 15f + swing, -5f - lift);
-            var fill = leg > 0 ? body.Darkened(0.12f) : dark;
-            Paint.Limb(c, new Vector2(leg * 14f, -26f), new Vector2(leg * 15.5f + swing * 0.6f + 3f, -15f - lift * 0.6f), foot, 15f, 12f, fill, CharacterMaterial.Leather, 2.4f);
-            Paint.Smooth(c, [foot + new Vector2(-8f, 1f), foot + new Vector2(-4f, -6f), foot + new Vector2(8f, -7f), foot + new Vector2(20f, -2f), foot + new Vector2(20f, 4.4f), foot + new Vector2(4f, 6f)],
-                Palette.InkSoft.Lightened(0.14f), CharacterMaterial.Leather, 2.2f, 0f, 0.4f);
+            Paint.Place(c, place * Paint.On(p.Spine, spots[i]));
+            Paint.Oval(c, Vector2.Zero, Vector2.One * (4.6f - i * 0.9f), body.Darkened(0.24f), 0f);
         }
 
-        Arm(c, new Vector2(-30f, -56f), handL, dark, -1f);
-
-        // Pear-shaped lumpy body.
-        Span<Vector2> blob = stackalloc Vector2[30];
-        for (int i = 0; i < blob.Length; i++)
-        {
-            float a = Mathf.Tau * i / blob.Length;
-            float s = MathF.Sin(a);
-            float rx = 37f + 7f * s + 2.2f * MathF.Sin(a * 5f + 1f);
-            float ry = 45f + 1.8f * MathF.Sin(a * 4f) + (s < 0f ? breathe : 0f);
-            blob[i] = new Vector2(MathF.Cos(a) * rx, -57f + s * ry);
-        }
-
-        // Bristles: tapered tufts swaying with the breath.
-        for (int i = 0; i < 6; i++)
-        {
-            float x = -20f + i * 7f, bend = MathF.Sin(time * 3.5f + i * 0.7f) * 1.4f;
-            var tip = new Vector2(x - 6f + i * 2.4f + bend, -108f - 4f * (i % 2));
-            Paint.Limb(c, [new(x, -96f), new((x + tip.X) * 0.5f + 0.6f, -102.5f), tip], 3.6f, 1.2f, Palette.InkSoft, CharacterMaterial.Fur, 0.6f);
-        }
-
-        Paint.Poly(c, blob, body, CharacterMaterial.Leather, 3f, 0.4f, 0.38f, 64f, new Vector2(0f, -57f));
-        // Paler belly and folds.
-        c.SpanColoredPolygon(Toon.EllipsePoints(stackalloc Vector2[20], new Vector2(7f, -27f), new Vector2(23f, 10f)), body.Lightened(0.24f) with { A = 0.45f });
-        Paint.Hatch(c, [new(-36f, -40f), new(-29f, -37f), new(-37f, -34f), new(-30f, -31.5f), new(33f, -30f), new(27f, -27f), new(-31f, -74f), new(-25f, -71f)], dark.Darkened(0.35f), 1.8f);
-
-        ReadOnlySpan<Vector2> warts = [new(-22f, -46f), new(-15f, -29f), new(-28f, -62f), new(20f, -24f), new(-19f, -90f), new(34f, -66f)];
-        ReadOnlySpan<float> sizes = [4.4f, 3.2f, 3f, 3.8f, 2.6f, 3f];
-        Paint.Discs(c, warts, sizes, 1.1f, Palette.Ink with { A = 0.6f });
-        Paint.Discs(c, warts, sizes, 0f, dark);
-        Span<Vector2> lit = stackalloc Vector2[6];
-        for (int i = 0; i < lit.Length; i++) lit[i] = warts[i] + new Vector2(-0.8f, -1f);
-        Paint.Discs(c, lit, sizes, -1.6f, body.Lightened(0.3f));
-
-        // Mouth with an underbite.
-        var m = new Vector2(12f, -46f);
-        float open = 5f + 15f * mouth;
-        Paint.Blob(c, m, new Vector2(24f, open), Palette.Mouth, CharacterMaterial.Slick, 2.6f, 0f, 0.4f);
-        float tongue = Mathf.Clamp((mouth - 0.25f) * 3f, 0f, 1f);
-        if (tongue > 0.02f) c.SpanColoredPolygon(Toon.EllipsePoints(stackalloc Vector2[14], m + new Vector2(2f, open * 0.5f), new Vector2(open * 0.62f, open * 0.36f) * tongue), Palette.Pink);
-        Paint.Poly(c, [m + new Vector2(-15f, open * 0.6f), m + new Vector2(-13.4f, -open * 0.1f - 1f), m + new Vector2(-10f, -open * 0.5f - 4f), m + new Vector2(-6.6f, 0f), m + new Vector2(-4f, open * 0.8f)], new Color("f6ecd0"), CharacterMaterial.Horn, 2f, Mathf.Pi / 2f, 0.16f);
-        Paint.Poly(c, [m + new Vector2(10f, open * 0.75f), m + new Vector2(14f, -open * 0.3f - 2f), m + new Vector2(19f, open * 0.4f)], new Color("f6ecd0"), CharacterMaterial.Horn, 2f, Mathf.Pi / 2f, 0.16f);
-
-        // One big eye, one small.
-        var big = new Vector2(18f, -80f);
-        var small = new Vector2(-6f, -79f);
-        if (dazed)
-        {
-            Toon.Circle(c, big, 14f, Palette.CatEye, 2.6f);
-            Toon.Circle(c, small, 9.5f, Palette.CatEye, 2.4f);
-            Toon.DeadEye(c, big, 6f);
-            Toon.DeadEye(c, small, 4.5f);
-        }
-        else
-        {
-            float cycle = (time * 0.27f) % 1f;
-            float eyelid = cycle < 0.95f || mouth > 0.6f ? 1f : MathF.Abs(cycle - 0.975f) / 0.025f;
-            Eye(c, small, 9.5f, look, eyelid, body);
-            Eye(c, big, 14f, look, eyelid, body);
-            Paint.Limb(c, [big + new Vector2(-15f, -9f), big + new Vector2(-1f, -14f + 3f * (1f - mouth)), big + new Vector2(13f, -16f + 6f * (1f - mouth))], 5.4f, 3.4f, Palette.InkSoft, CharacterMaterial.Fur, 0.8f);
-        }
-
-        Arm(c, new Vector2(28f, -52f), handR, body, 1f);
+        Paint.Place(c, place);
+        Face(c, place, body, time, p);
+        Paint.Place(c, place);
     }
 
-    private static void Arm(CanvasItem c, Vector2 shoulder, Vector2 hand, Color fill, float bend)
+    /// <summary>Front arm: over the belly and over whatever the monster wears.</summary>
+    public static void FrontArm(CanvasItem c, Transform2D place, Color body, in MonsterPose p)
     {
-        var elbow = Paint.Elbow(shoulder, hand, 17f, -bend);
-        Paint.Limb(c, shoulder, elbow, hand, 12.5f, 10f, fill, CharacterMaterial.Leather, 2.4f);
-        // Mitten with two stubby fingers and a thumb line.
+        Paint.Place(c, place);
+        Arm(c, p.Spine, Shoulder, p.HandR, body, 1f, 0.4f);
+    }
+
+    private static void Face(CanvasItem c, Transform2D place, Color body, float time, in MonsterPose p)
+    {
+        // The jaw drops with the roar and pulls the lips with it.
+        float open = 4f + 17f * p.Mouth, w = 21f - 2f * p.Mouth;
+        var m = new Vector2(4f, -56f);
+        Paint.Bend(p.Spine);
+        Paint.Smooth(c, [m + new Vector2(-w, 0f), m + new Vector2(-w * 0.4f, -3.4f), m + new Vector2(w * 0.4f, -3.4f), m + new Vector2(w, 0f), m + new Vector2(w * 0.78f, open * 0.66f), m + new Vector2(0f, open), m + new Vector2(-w * 0.78f, open * 0.66f)],
+            Palette.Mouth.Darkened(0.12f), CharacterMaterial.Slick, 4.4f, 0f, 0.25f);
+        float tongue = Mathf.Clamp((p.Mouth - 0.25f) * 3f, 0f, 1f);
+        if (tongue > 0.1f) Paint.Patch(c, Toon.EllipsePoints(stackalloc Vector2[14], m + new Vector2(2f, open * 0.72f), new Vector2(w * 0.5f, open * 0.22f) * tongue), Palette.Pink);
+        var ivory = new Color("f6ecd0");
+        if (!Paint.Inking)
+        {
+            // Underbite: the two lower teeth ride on the jaw.
+            Paint.Poly(c, [m + new Vector2(-w * 0.66f, open * 0.72f), m + new Vector2(-w * 0.56f, open * 0.2f - 5f), m + new Vector2(-w * 0.44f, open * 0.2f - 6f), m + new Vector2(-w * 0.26f, open * 0.92f)], ivory, CharacterMaterial.Horn, 2.6f, Mathf.Pi / 2f, 0.14f);
+            Paint.Poly(c, [m + new Vector2(w * 0.4f, open * 0.86f), m + new Vector2(w * 0.55f, open * 0.3f - 3f), m + new Vector2(w * 0.72f, open * 0.68f)], ivory, CharacterMaterial.Horn, 2.6f, Mathf.Pi / 2f, 0.14f);
+        }
+
+        Paint.Unbend();
+        if (Paint.Inking) return;
+        // One big eye, one small. The lids carry the mood.
+        float cycle = (time * 0.27f) % 1f;
+        float blink = cycle < 0.95f || p.Mouth > 0.6f ? 0f : 1f - MathF.Abs(cycle - 0.975f) / 0.025f;
+        for (int i = 0; i < 2; i++)
+        {
+            float r = i == 0 ? 10f : 14.5f;
+            Paint.Place(c, place * Paint.On(p.Spine, i == 0 ? new Vector2(-7f, -78f) : new Vector2(16f, -80f)));
+            if (p.Dazed)
+            {
+                Paint.Oval(c, Vector2.Zero, new Vector2(r, r), Palette.CatEye, 2.5f);
+                Toon.DeadEye(c, Vector2.Zero, r * 0.46f);
+            }
+            else
+            {
+                CartoonEye.Draw(c, Vector2.Zero, new Vector2(r, r), new Gaze(p.Look, MathF.Max(p.Lid, blink), i == 0 ? 0.3f : -0.24f, 0.38f), Palette.CatEye, body.Darkened(0.12f), CharacterMaterial.Leather, 2.5f);
+            }
+        }
+    }
+
+    /// <summary>Stump and big toes in one piece, coming out from under the belly.</summary>
+    private static void Leg(CanvasItem c, in SpineWarp spine, Vector2 hip, Vector2 foot, Color fill, float melt)
+    {
+        var h = spine.Map(new NVec(hip.X, hip.Y));
+        var from = new Vector2(h.X, h.Y);
+        var ankle = foot + new Vector2(-2f, -8f);
+        Paint.Tube(c, [from, from.Lerp(ankle, 0.55f) + new Vector2(3f, 0f), ankle, foot + new Vector2(9f, -6f)], [11f, 8.6f, 7.4f, 6.6f], fill, CharacterMaterial.Leather, InkWidth, 0.3f, Grain, melt: melt);
+        var toe = foot + new Vector2(10f, -4f);
+        Paint.Hatch(c, [toe, toe + new Vector2(0.4f, 4f), toe + new Vector2(-4.4f, 0.6f), toe + new Vector2(-4.2f, 4.4f)], Paint.Seam(fill), 1.5f);
+    }
+
+    /// <summary>Rubbery arm swelling into a mitten. It stretches rather than leaving its shoulder.</summary>
+    private static void Arm(CanvasItem c, in SpineWarp spine, Vector2 shoulder, Vector2 hand, Color fill, float bend, float melt)
+    {
+        var s = spine.Map(new NVec(shoulder.X, shoulder.Y));
+        var from = new Vector2(s.X, s.Y);
+        var elbow = Paint.Elbow(from, hand, 21f, -bend);
         var d = (hand - elbow).Normalized();
+        Paint.Tube(c, [from, elbow, hand - d * 8f, hand, hand + d * 4f], [9.4f, 7f, 6.2f, 9.6f, 7.4f], fill, CharacterMaterial.Leather, InkWidth, 0.28f, Grain, melt: melt);
         var n = d.Orthogonal();
-        Paint.Blob(c, hand, new Vector2(10f, 9f), fill, CharacterMaterial.Leather, 2.4f, d.Angle(), 0.36f);
-        Paint.Hatch(c, [hand + d * 9f + n * 2.4f, hand + d * 4f + n * 2f, hand + d * 9f - n * 2.4f, hand + d * 4f - n * 2f], Palette.Ink with { A = 0.8f }, 1.6f);
-    }
-
-    private static void Eye(CanvasItem c, Vector2 at, float r, Vector2 look, float open, Color lid)
-    {
-        Paint.Oval(c, at, new Vector2(r, r), open < 0.15f ? lid.Darkened(0.12f) : Palette.CatEye, 2.5f);
-        if (open < 0.15f)
-        {
-            c.DrawLine(at + new Vector2(-r * 0.8f, 1f), at + new Vector2(r * 0.8f, 1f), Palette.Ink, 2.4f, true);
-            return;
-        }
-
-        var pupil = at + look.LimitLength(1f) * r * 0.42f;
-        c.SpanColoredPolygon(Toon.EllipsePoints(stackalloc Vector2[14], pupil, new Vector2(r * 0.36f, r * 0.36f * open)), Palette.Ink);
-        c.DrawCircle(pupil + new Vector2(-r * 0.12f, -r * 0.14f * open), r * 0.13f, Palette.White);
+        Paint.Hatch(c, [hand + d * 10f + n * 2.6f, hand + d * 4f + n * 2.2f, hand + d * 10f - n * 2.6f, hand + d * 4f - n * 2.2f], Paint.Seam(fill), 1.5f);
     }
 
     /// <summary>Pineapple grenade centred on (0,0) in the current transform.</summary>

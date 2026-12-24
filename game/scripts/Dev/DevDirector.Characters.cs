@@ -30,7 +30,7 @@ public partial class DevDirector
         _close.MakeCurrent();
         await Seconds(0.8f);
 
-        // --only=eddy|plante|pieuvre|chat|enfer|plage: one group per process, so that they can run side by side.
+        // --only=eddy|plante|pieuvre|chat|baraque|boss|plage|monstre: one group per process, so that they can run side by side.
         string only = OS.GetCmdlineUserArgs().FirstOrDefault(a => a.StartsWith("--only="))?.Split('=', 2)[1] ?? "";
         bool Wants(string group) => only == "" || only == group;
         var theme = _w.Layout.Theme;
@@ -41,8 +41,16 @@ public partial class DevDirector
             if (Wants("pieuvre")) await OctopusStrips();
             if (Wants("chat")) await CatStrips();
         }
-        else if (theme == Core.Level.LevelTheme.Hell) await HellEnemyStrips();
-        else await BeachEnemyStrips();
+        else if (theme == Core.Level.LevelTheme.Hell)
+        {
+            if (Wants("baraque")) await BuffCatStrips();
+            if (Wants("boss")) await BossStrips();
+        }
+        else
+        {
+            if (Wants("plage")) await BeachEnemyStrips();
+            if (Wants("monstre")) await MonsterStrips();
+        }
 
         GetTree().Quit(0);
     }
@@ -224,6 +232,8 @@ public partial class DevDirector
         await Strip("plante-1-bite", chomper, 32, every: 2, zoom: 1.9f, offset: new Vector2(20f * chomper.Model.Facing, -76f));
         await Until(() => chomper.Model.JawOpenness > 0.8f, 4f);
         await Strip("plante-2-close", chomper, 1, zoom: 4.6f, offset: new Vector2(20f * chomper.Model.Facing, -76f), cell: 860, columns: 1);
+        chomper.Model.Stun();
+        await Strip("plante-3-stun", chomper, 16, every: 5, zoom: 1.9f, offset: new Vector2(20f * chomper.Model.Facing, -76f));
     }
 
     private async Task OctopusStrips()
@@ -235,6 +245,8 @@ public partial class DevDirector
         await CountDrawCalls("Pieuvre", octo);
         await Until(() => octo.Model.Phase == OctopusPhase.Up, 5f);
         await Strip("pieuvre-2-close", octo, 1, zoom: 1.9f, offset: new Vector2(0f, -150f), cell: 860, columns: 1);
+        await Until(() => octo.Model.Phase == OctopusPhase.Sinking, 5f);
+        await Strip("pieuvre-3-sink", octo, 8, every: 4, zoom: 0.72f, offset: new Vector2(0f, -140f));
     }
 
     private async Task CatStrips()
@@ -258,11 +270,17 @@ public partial class DevDirector
         cat.Model.Defuse();
         await Strip("chat-5-defused", cat, 24, zoom: 3f, offset: new Vector2(0f, -44f));
         cat.QueueFree();
+        cat = BombCatNode.Create(78, def);
+        _w.AddChild(cat);
+        await Seconds(0.3f);
+        cat.Bat(1);
+        await Strip("chat-6-batted", cat, 16, every: 1, zoom: 3f, offset: new Vector2(0f, -40f));
+        cat.QueueFree();
         GetTree().PhysicsFrame -= Live;
         await Seconds(dt);
     }
 
-    private async Task HellEnemyStrips()
+    private async Task BuffCatStrips()
     {
         var buff = _w.Nodes.BuffCats[0];
         var o = new Vector2(0f, -76f);
@@ -272,7 +290,14 @@ public partial class DevDirector
         Teleport(buff.Model.Position.X + 300f * buff.Model.Direction, buff.Model.Position.Y);
         await Until(() => buff.Model.State == BuffCatState.Flexing, 3f);
         await Strip("baraque-3-flex-charge", buff, 48, every: 2, zoom: 1.9f, offset: o);
-        await Alive();
+        buff.Model.OnStomped();
+        await Strip("baraque-4-dazed", buff, 16, every: 4, zoom: 1.9f, offset: o);
+        buff.Model.DefeatByBlast();
+        await Strip("baraque-5-defeat", buff, 8, every: 3, zoom: 1.9f, offset: o);
+    }
+
+    private async Task BossStrips()
+    {
         if (_w.Nodes.Boss is not { } boss) return;
         var arena = boss.Model.Arena;
         Teleport(arena.DefuseButtonFeet.X - 60f, arena.DefuseButtonFeet.Y);
@@ -281,6 +306,25 @@ public partial class DevDirector
         await Strip("boss-1-close", boss, 1, zoom: 1.75f, offset: new Vector2(0f, -200f), cell: 860, columns: 1);
         await CountDrawCalls("Boss", boss);
         await Strip("boss-2-active", boss, 16, every: 4, zoom: 0.6f, offset: new Vector2(0f, -200f));
+        await Until(() => boss.Model.LaserPhase == BossLaserPhase.Telegraph, 4f);
+        _w.ApplyMagic(Core.Magic.MagicEffect.Monster); // survives the lasers: a death would reset the boss
+        await Strip("boss-3-laser", boss, 24, every: 6, zoom: 0.6f, offset: new Vector2(0f, -200f));
+        Teleport(arena.ArenaTriggerX + 40f, arena.BossFeet.Y); // away from the button
+        boss.Model.OnBombHit();
+        await Strip("boss-4-dizzy", boss, 8, every: 8, zoom: 0.6f, offset: new Vector2(0f, -200f));
+        for (int i = 0; i < SupremeBossCat.MaxHp; i++)
+        {
+            boss.Model.OnBombHit();
+            boss.Model.PressDefuseButton();
+            if (i > 0 && i < SupremeBossCat.MaxHp - 1)
+            {
+                await Seconds(SupremeBossCat.HurtDuration + 0.1f);
+                continue;
+            }
+
+            await Strip(i == 0 ? "boss-5-hurt" : "boss-6-defeated", boss, 8, every: 5, zoom: 0.6f, offset: new Vector2(0f, -200f));
+            if (i == 0) await Seconds(SupremeBossCat.HurtDuration + 0.1f);
+        }
     }
 
     private async Task BeachEnemyStrips()
@@ -294,5 +338,18 @@ public partial class DevDirector
         await Strip("grenadier-2-aim-throw", g, 40, every: 2, zoom: 1.9f, offset: o);
         await Until(() => g.Model.AimProgress > 0.8f, 4f);
         await Strip("grenadier-3-aim-close", g, 1, zoom: 4.2f, offset: o, cell: 860, columns: 1);
+        g.Model.Stun();
+        await Strip("grenadier-4-stun", g, 16, every: 4, zoom: 1.9f, offset: o);
+    }
+
+    /// <summary>Eddy under the "Monstre" potion.</summary>
+    private async Task MonsterStrips()
+    {
+        foreach (var other in _w.Nodes.Grenadiers) other.Model.Hex();
+        Teleport(_w.Layout.PlayerSpawn.X, _w.Layout.PlayerSpawn.Y);
+        _w.ApplyMagic(Core.Magic.MagicEffect.Monster);
+        Hold(Move(1f));
+        await Seconds(0.8f);
+        await Strip("monstre-1-run", P, 16, every: 2, offset: new Vector2(0f, -70f), zoom: 1.7f);
     }
 }

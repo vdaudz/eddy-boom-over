@@ -20,7 +20,12 @@ public static partial class Paint
     public const float BigTile = 130f;
 
     /// <summary>Contrast of the material tiles: the matter supports the volume, it never breaks it up (CP-14).</summary>
-    private const float GrainStrength = 0.55f;
+    private static float GrainStrength(CharacterMaterial m) => m switch
+    {
+        CharacterMaterial.Fur => 0.26f,
+        CharacterMaterial.Leaf => 0.24f, CharacterMaterial.Slick => 0.4f,
+        _ => 0.55f,
+    };
 
     // Light from above and slightly behind the character, as in the rest of the drawing.
     private static readonly Vector2 Light = new Vector2(-0.45f, -0.89f);
@@ -47,10 +52,10 @@ public static partial class Paint
         if (Tiles[id] is { } ready) return ready;
         var lum = MaterialTexture.Build(material);
         var bytes = new byte[lum.Length];
-        float sum = 0f;
+        float sum = 0f, strength = GrainStrength(material);
         for (int i = 0; i < lum.Length; i++)
         {
-            float l = 1f - (1f - lum[i]) * GrainStrength;
+            float l = 1f - (1f - lum[i]) * strength;
             sum += l;
             bytes[i] = (byte)(l * 255f + 0.5f);
         }
@@ -170,6 +175,30 @@ public static partial class Paint
     public static void Limb(CanvasItem c, ReadOnlySpan<Vector2> spine, float widthStart, float widthEnd, Color fill, CharacterMaterial material,
         float outline = 2.2f, float shade = 0.26f, float tile = Tile, bool seam = true)
     {
+        Span<float> radii = stackalloc float[spine.Length];
+        for (int i = 0; i < radii.Length; i++) radii[i] = Mathf.Lerp(widthStart, widthEnd, i / (radii.Length - 1f)) * 0.5f;
+        Flesh(c, spine, radii, fill, material, outline, shade, tile, seam, 0f);
+    }
+
+    /// <summary>
+    /// Shaped limb through its joints, one radius per joint: thigh, knee, ankle and paw, or shoulder, biceps and fist, come out as
+    /// one piece of flesh (CP-23).
+    /// </summary>
+    /// <param name="melt">Share of the limb over which it grows out of the body behind it: neither line nor edge at the root (CP-24).</param>
+    public static void Tube(CanvasItem c, ReadOnlySpan<Vector2> joints, ReadOnlySpan<float> radii, Color fill, CharacterMaterial material,
+        float outline = 2.2f, float shade = 0.26f, float tile = Tile, bool seam = true, float melt = 0f)
+    {
+        Span<Vector2> spine = stackalloc Vector2[LimbMesh.TubePoints(joints.Length)];
+        Span<float> r = stackalloc float[spine.Length];
+        LimbMesh.Tube(Toon.AsNum(joints), radii, System.Runtime.InteropServices.MemoryMarshal.Cast<Vector2, NVec>(spine), r);
+        Flesh(c, spine, r, fill, material, outline, shade, tile, seam, melt);
+    }
+
+    /// <summary>One radius per point of the spine.</summary>
+    public static void Flesh(CanvasItem c, ReadOnlySpan<Vector2> spine, ReadOnlySpan<float> radii, Color fill, CharacterMaterial material,
+        float outline, float shade, float tile, bool seam, float melt)
+    {
+        if (Inking && outline <= 0f) return;
         var ink = Palette.Ink with { A = fill.A };
         if (_pass == Pass.Fill)
         {
@@ -179,7 +208,7 @@ public static partial class Paint
 
         int count = LimbMesh.VertexCount(spine.Length);
         Span<LimbVertex> mesh = stackalloc LimbVertex[count];
-        LimbMesh.Build(Toon.AsNum(spine), widthStart, widthEnd, outline, mesh);
+        LimbMesh.Build(Toon.AsNum(spine), radii, outline, mesh);
         if (_pass == Pass.Ink)
         {
             CollectLimb(mesh, LimbMesh.Indices(spine.Length));
@@ -191,14 +220,18 @@ public static partial class Paint
         Span<Vector2> pos = stackalloc Vector2[count];
         Span<Vector2> uv = stackalloc Vector2[count];
         Span<Color> col = stackalloc Color[count];
+        int cap = (LimbMesh.StationCount(spine.Length) - spine.Length) / 2;
         for (int i = 0; i < count; i++)
         {
             ref readonly var v = ref mesh[i];
             pos[i] = Bent(new Vector2(v.Position.X, v.Position.Y));
             uv[i] = new Vector2(v.Uv.X, v.Uv.Y) / tile;
             float t = v.Normal.X * Light.X + v.Normal.Y * Light.Y;
-            var color = v.Ink > 0f ? ink : Shade(fill, gain, Lit(pos[i], t), shade);
-            col[i] = color with { A = color.A * v.Alpha };
+            // Melting root: the line fades out, the light becomes the one of the body, and only the very end is see-through.
+            float along = (i / LimbMesh.Columns - cap) / (spine.Length - 1f), grown = melt <= 0f ? 1f : Mathf.SmoothStep(0f, melt, along);
+            var color = v.Ink > 0f ? ink : Shade(fill, gain, Lit(pos[i], t * grown), shade);
+            if (v.Ink <= 0f && melt > 0f) grown = Mathf.SmoothStep(-0.04f, melt * 0.22f, along);
+            col[i] = color with { A = color.A * v.Alpha * grown };
         }
 
         RenderingServer.CanvasItemAddTriangleArray(c.GetCanvasItem(), LimbMesh.Indices(spine.Length), pos, col, uv,
@@ -228,6 +261,7 @@ public static partial class Paint
     /// <summary>Many small discs in one draw call (suckers, warts, rivets), each with its own radius.</summary>
     public static void Discs(CanvasItem c, ReadOnlySpan<Vector2> centers, ReadOnlySpan<float> radii, float grow, Color color)
     {
+        if (Inking) return;
         const int sides = 12;
         int n = centers.Length;
         Span<Vector2> pos = stackalloc Vector2[n * sides];
@@ -256,6 +290,7 @@ public static partial class Paint
     /// <summary>Soft "w" of a cat's closed mouth.</summary>
     public static void CatMouth(CanvasItem c, Vector2 at, float halfWidth, float depth, Color color, float width)
     {
+        if (Inking) return;
         Span<Vector2> pts = stackalloc Vector2[17];
         for (int i = 0; i < pts.Length; i++)
         {
