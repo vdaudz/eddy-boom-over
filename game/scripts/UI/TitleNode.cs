@@ -1,7 +1,9 @@
+using EddyBoomOver.Core.Audio;
 using EddyBoomOver.Core.Fx;
 using EddyBoomOver.Core.Geometry;
 using EddyBoomOver.Core.Input;
 using EddyBoomOver.Core.Title;
+using EddyBoomOver.Game.Audio;
 using EddyBoomOver.Game.Input;
 using EddyBoomOver.Game.Render;
 using Godot;
@@ -22,6 +24,8 @@ public partial class TitleNode : Control
     private Texture2D? _image;
     private int _embers;
     private bool _left;
+    private TitlePhase _lastPhase = TitlePhase.Fuse;
+    private bool _titleRevealed;
 
     public TitleNode() : this(() => { }) { }
 
@@ -40,17 +44,20 @@ public partial class TitleNode : Control
         SetAnchorsPreset(LayoutPreset.FullRect);
         _image = ResourceLoader.Load<Texture2D>(ImagePath);
         _embers = FxQuality.Select(OS.GetCmdlineUserArgs(), Engine.GetArchitectureName()).Scale(70);
+        AudioManager.Sfx(SfxId.TitleFuse);
     }
 
     public override void _Input(InputEvent e)
     {
-        if (IsAnyPress(e)) Sequence.Press();
+        if (!IsAnyPress(e)) return;
+        Sequence.Press();
+        SyncAudio(boomed: false);
     }
 
-    /// <summary>TI-09: any key or button, except the ones that quit (Q, Select + Start).</summary>
+    /// <summary>TI-09: any key or button, except the ones that quit (Q, Select + Start) or mute (M).</summary>
     private static bool IsAnyPress(InputEvent e) => e switch
     {
-        InputEventKey { Pressed: true, Echo: false } => !e.IsAction(ActionNames.Quit),
+        InputEventKey { Pressed: true, Echo: false } => !e.IsAction(ActionNames.Quit) && !e.IsAction(ActionNames.Mute),
         InputEventJoypadButton { Pressed: true } => !Godot.Input.IsActionPressed(ActionNames.Restart) && !e.IsAction(ActionNames.Restart),
         InputEventMouseButton { Pressed: true } => true,
         _ => false,
@@ -67,13 +74,30 @@ public partial class TitleNode : Control
             return;
         }
 
-        if (Sequence.Update(dt)) _shake.Add(1f);
+        bool boomed = Sequence.Update(dt);
+        if (boomed) _shake.Add(1f);
+        SyncAudio(boomed);
         _shake.Update(dt);
         QueueRedraw();
 
         if (_left || Sequence.Phase != TitlePhase.Done) return;
         _left = true;
         _onDone();
+    }
+
+    private void SyncAudio(bool boomed)
+    {
+        if (boomed) AudioManager.Sfx(SfxId.Explosion);
+        if (!_titleRevealed && (Sequence.Phase == TitlePhase.Title || (Sequence.Phase == TitlePhase.Boom && Sequence.SinceImage >= 0.9f)))
+        {
+            _titleRevealed = true;
+            AudioManager.Sfx(SfxId.TitleStinger);
+        }
+
+        if (Sequence.Phase == TitlePhase.Leaving && _lastPhase != TitlePhase.Leaving)
+            AudioManager.Sfx(SfxId.TitleStart);
+
+        _lastPhase = Sequence.Phase;
     }
 
     public override void _Draw()

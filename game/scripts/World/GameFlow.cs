@@ -1,4 +1,6 @@
+using EddyBoomOver.Core.Audio;
 using EddyBoomOver.Core.Input;
+using EddyBoomOver.Game.Audio;
 using EddyBoomOver.Game.Input;
 using Godot;
 
@@ -37,7 +39,11 @@ public partial class GameFlow : Node
             return;
         }
 
-        if (Godot.Input.IsActionJustPressed(ActionNames.Pause) && !select) tree.Paused = !tree.Paused;
+        if (Godot.Input.IsActionJustPressed(ActionNames.Pause) && !select)
+        {
+            tree.Paused = !tree.Paused;
+            AudioManager.Sfx(tree.Paused ? SfxId.UiPause : SfxId.UiUnpause);
+        }
         else if (tree.Paused && Godot.Input.IsActionJustPressed(ActionNames.Restart)) _world.RestartLevel();
         else if (tree.Paused && Godot.Input.IsActionJustPressed(ActionNames.Defuse)) _world.ReturnToMap();
     }

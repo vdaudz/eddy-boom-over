@@ -1,3 +1,4 @@
+using EddyBoomOver.Core.Audio;
 using EddyBoomOver.Core.Camera;
 using EddyBoomOver.Core.Combat;
 using EddyBoomOver.Core.Enemies;
@@ -10,6 +11,7 @@ using EddyBoomOver.Core.Magic;
 using EddyBoomOver.Core.Progress;
 using EddyBoomOver.Core.Timing;
 using EddyBoomOver.Game.Actors;
+using EddyBoomOver.Game.Audio;
 using EddyBoomOver.Game.Dev;
 using EddyBoomOver.Game.Fx;
 using EddyBoomOver.Game.Render;
@@ -37,6 +39,7 @@ public partial class GameWorld : Node2D
 	private int _nextMinionId = 500;
 	private readonly List<BombCatNode> _minions = new();
 	private readonly RandomNumberGenerator _rng = new();
+	private BossLaserPhase _lastBossLaserPhase = BossLaserPhase.Idle;
 
 	public GameWorld() { }
 
@@ -120,6 +123,7 @@ public partial class GameWorld : Node2D
 		SetupTips();
 		AddChild(new Hud(this));
 		AddChild(new GameFlow(this));
+		AudioManager.Music(MusicSelector.ForLevel(Layout.Theme, bossActive: false));
 		DevDirector.AttachIfRequested(this);
 	}
 
@@ -159,13 +163,19 @@ public partial class GameWorld : Node2D
 		foreach (var cat in _n.Cats)
 		{
 			if (cat.Tick(dt, feet, alive) == BombCatEvent.FuseLit)
+			{
 				Comic(cat.GlobalPosition + new Vector2(0f, -110f), "MIAOU ?!", Palette.Spark, 36);
+				AudioManager.Sfx(SfxId.FuseLit);
+			}
 		}
 
 		foreach (var bc in _n.BuffCats)
 		{
 			if (bc.Tick(dt, feet, alive) == BuffCatEvent.FlexStarted)
+			{
 				Comic(bc.GlobalPosition + new Vector2(0f, -165f), "FLEX !", Palette.Gold, 38);
+				AudioManager.Sfx(SfxId.Shove);
+			}
 		}
 
 		foreach (var sp in _n.SpringPads) sp.Tick(dt);
@@ -178,7 +188,15 @@ public partial class GameWorld : Node2D
 			int activeMinions = _minions.Count(m => m.Model.IsArmed);
 			var bRes = boss.Tick(dt, feet, alive, activeMinions);
 			if (bRes.WokeUp)
+			{
 				Comic(boss.GlobalPosition + new Vector2(0f, -380f), "ROAAAR !", Palette.LaserRed, 56);
+				AudioManager.Sfx(SfxId.BossRoar);
+				AudioManager.Music(MusicSelector.ForLevel(Layout.Theme, bossActive: true), 0.35f);
+			}
+			if (boss.Model.LaserPhase == BossLaserPhase.Telegraph && _lastBossLaserPhase != BossLaserPhase.Telegraph)
+				AudioManager.Sfx(SfxId.BossLaserTelegraph);
+			_lastBossLaserPhase = boss.Model.LaserPhase;
+			if (bRes.LaserStarted) AudioManager.Sfx(SfxId.BossLaserFire);
 			if (bRes.SpawnBombCat) SpawnBossMinion(boss);
 			if (bRes.CountdownExpired && alive) Kill(DeathCause.Explosion);
 		}
@@ -223,6 +241,7 @@ public partial class GameWorld : Node2D
 		_minions.Add(minion);
 		GetNode<Node2D>("Level").AddChild(minion);
 		Comic(minion.Position + new Vector2(0f, -100f), "POP !", Palette.CatLavenderLight, 34);
+		AudioManager.Sfx(SfxId.Pop);
 	}
 
 	private void ClearBossMinions()
@@ -245,6 +264,7 @@ public partial class GameWorld : Node2D
 				sp.TriggerBounce();
 				Player.Bounce(sp.Def.BounceVelocity);
 				Comic(sp.Position + new Vector2(0f, -110f), "BOING !", Palette.Spark, 44);
+				AudioManager.Sfx(SfxId.SpringBounce);
 				_fx.Dust(sp.Position, 6);
 				Shake(0.25f, 0.02f);
 			}
@@ -265,11 +285,15 @@ public partial class GameWorld : Node2D
 			Comic(boss.GlobalPosition + new Vector2(0f, -360f), "DÉSAMORCÉ !!", Palette.Gold, 66);
 			_fx.Explosion(boss.GlobalPosition + new Vector2(0f, -160f), 320f, Palette.CatPurple);
 			_fx.Confetti(boss.GlobalPosition + new Vector2(-120f, -240f), 45);
+			AudioManager.Duck(0.25f, 1.4f);
+			AudioManager.Sfx(SfxId.BossDefeat);
+			AudioManager.Music(MusicSelector.ForLevel(Layout.Theme, bossActive: false), 0.7f);
 			ClearBossMinions();
 		}
 		else
 		{
 			Comic(boss.GlobalPosition + new Vector2(0f, -340f), "ZAP ! -1 PV !", Palette.DefuseGreenBright, 52);
+			AudioManager.Sfx(SfxId.BossButtonZap);
 		}
 	}
 
@@ -286,6 +310,7 @@ public partial class GameWorld : Node2D
 			{
 				cat.Bat(Player.Facing);
 				Comic(cat.GlobalPosition + new Vector2(0f, -90f), "WHACK !", Palette.Explosion, 52);
+				AudioManager.Sfx(SfxId.BatWhack);
 				_fx.Impact(cat.GlobalPosition + new Vector2(-Player.Facing * 18f, -34f), new Vector2(Player.Facing, -0.5f), Palette.SparkHot, 1.1f);
 				Shake(0.45f, 0.07f);
 			}
@@ -297,6 +322,7 @@ public partial class GameWorld : Node2D
 			{
 				tnt.Model.Hit();
 				Comic(tnt.GlobalPosition + new Vector2(0f, -110f), "TIC… TAC…", Palette.TntRed, 40);
+				AudioManager.Sfx(SfxId.TntPrime);
 				_fx.Impact(tnt.GlobalPosition + new Vector2(-Player.Facing * 26f, -40f), new Vector2(-Player.Facing, -0.6f), Palette.Crate, 0.8f);
 				_fx.Dust(tnt.GlobalPosition, 5);
 				Shake(0.3f, 0.05f);
@@ -312,6 +338,7 @@ public partial class GameWorld : Node2D
 				{
 					Player.ApplyKnockback(-Player.Facing * 340f, -200f);
 					Comic(bc.GlobalPosition + new Vector2(0f, -155f), "CLANG ! ABDOS !", Palette.Gold, 44);
+					AudioManager.Sfx(SfxId.BatClang);
 					_fx.Impact(bc.GlobalPosition + new Vector2(-Player.Facing * 28f, -66f), new Vector2(-Player.Facing, -0.4f), Palette.Metal, 1.0f);
 					Shake(0.38f, 0.05f);
 				}
@@ -325,6 +352,7 @@ public partial class GameWorld : Node2D
 			{
 				m.Stun();
 				Comic(ch.GlobalPosition + new Vector2(0f, -150f), "BONK !", Palette.White, 48);
+				AudioManager.Sfx(SfxId.BatBonk);
 				_fx.Impact(ch.GlobalPosition + new Vector2(m.Facing * 30f, -84f), new Vector2(Player.Facing, -0.7f), Palette.Plant, 1f);
 				Shake(0.4f, 0.06f);
 			}
@@ -341,11 +369,13 @@ public partial class GameWorld : Node2D
 				Player.StartDefuse();
 				var node = _n.Cats.First(c => c.Model == target);
 				Comic(node.GlobalPosition + new Vector2(0f, -110f), "SNIP ! DEFUSE !", Palette.Lettuce, 46);
+				AudioManager.Sfx(SfxId.DefuseSnip);
 				_fx.Sparkle(node.GlobalPosition + new Vector2(0f, -70f), Palette.Lettuce, 8);
 				_fx.Hearts(node.GlobalPosition + new Vector2(0f, -80f), 3);
 				break;
 			case DefuseResult.NoKit:
 				Comic(Player.GlobalPosition + new Vector2(0f, -150f), "PAS DE PINCE !", Palette.TntRed, 38);
+				AudioManager.Sfx(SfxId.DefuseNoKit);
 				break;
 		}
 	}
@@ -360,7 +390,10 @@ public partial class GameWorld : Node2D
 			// PT-01: touching a cat never explodes it, it only lights its fuse; the countdown does the rest.
 			if (!Lives.IsInvulnerable && hurt.Overlaps(cat.Model.Bounds) &&
 				cat.Model.NotifyPlayerContact() == BombCatEvent.FuseLit)
+			{
 				Comic(cat.GlobalPosition + new Vector2(0f, -110f), "MIAOU ?!", Palette.Spark, 36);
+				AudioManager.Sfx(SfxId.FuseLit);
+			}
 		}
 
 		foreach (var bc in _n.BuffCats)
@@ -373,6 +406,7 @@ public partial class GameWorld : Node2D
 				{
 					Player.Bounce(m.Tuning.StompBounceVelocity);
 					Comic(bc.GlobalPosition + new Vector2(0f, -160f), "BOING !", Palette.Spark, 44);
+					AudioManager.Sfx(SfxId.StompBounce);
 					_fx.Impact(bc.GlobalPosition + new Vector2(0f, -124f), new Vector2(0f, -1f), Palette.BuffAbsHighlight, 0.8f);
 					Shake(0.3f, 0.04f);
 				}
@@ -386,6 +420,7 @@ public partial class GameWorld : Node2D
 				float dir = feet.X >= m.Position.X ? 1f : -1f;
 				Player.ApplyKnockback(dir * m.Tuning.ShoveSpeedX, m.Tuning.ShoveSpeedY);
 				Comic(bc.GlobalPosition + new Vector2(0f, -145f), "OOF !", Palette.BuffFurLight, 38);
+				AudioManager.Sfx(SfxId.Shove);
 				Shake(0.25f, 0.03f);
 			}
 		}
@@ -427,9 +462,11 @@ public partial class GameWorld : Node2D
 			{
 				case PickupKind.GoldenKitten:
 					Tally.CollectGoldenKitten();
+					AudioManager.Sfx(SfxId.GoldenKitten);
 					break;
 				case PickupKind.Tacocat:
 					Tally.CollectTacocat();
+					AudioManager.Sfx(SfxId.Tacocat);
 					if (Lives.GainLife()) // PT-04: extra life, even above 3
 					{
 						Comic(p.Home + new Vector2(0f, -60f), "TACOCAT ! +1 VIE !", Palette.Taco, 44);
@@ -442,6 +479,7 @@ public partial class GameWorld : Node2D
 					break;
 				case PickupKind.DefuseKit:
 					Tally.CollectDefuseKit();
+					AudioManager.Sfx(SfxId.DefuseKit);
 					Comic(p.Home + new Vector2(0f, -60f), "+1 PINCE", Palette.Lettuce, 40);
 					break;
 			}
@@ -457,6 +495,7 @@ public partial class GameWorld : Node2D
 				Lives.ActivateCheckpoint(cp.Index, cp.Position.ToNumerics()))
 			{
 				cp.Activate();
+				AudioManager.Sfx(SfxId.Checkpoint);
 				_fx.Confetti(cp.Position + new Vector2(0f, -120f), 26);
 				_fx.Sparkle(cp.Position + new Vector2(0f, -150f), Palette.Gold, 8);
 				Comic(cp.Position + new Vector2(0f, -190f), "CHECKPOINT !", Palette.Gold, 40);
@@ -472,6 +511,8 @@ public partial class GameWorld : Node2D
 		CompletionTime = ElapsedTime;
 		Player.IsLocked = true;
 		UnlockedNextLevel = _app?.RecordLevelComplete(_levelId, Tally, CompletionTime) ?? false;
+		AudioManager.Duck(0.2f, 1.8f);
+		AudioManager.Sfx(SfxId.LevelComplete);
 		Comic(_n.Exit.Position + new Vector2(0f, -240f), "YOUPI !", Palette.Gold, 60);
 		_fx.Confetti(_n.Exit.Position + new Vector2(-70f, -60f), 40);
 		_fx.Confetti(_n.Exit.Position + new Vector2(70f, -60f), 40);
@@ -527,6 +568,7 @@ public partial class GameWorld : Node2D
 		var at = blast.Center.ToGodot();
 		_fx.AddChild(ExplosionFx.Create(at, blast.Radius, word, catFace: debris == Palette.CatPurple));
 		_fx.Explosion(at, blast.Radius, debris);
+		AudioManager.Sfx(SfxId.Explosion);
 		var (splash, foam) = Liquid.Of(Layout.Theme);
 		// Splash when the blast goes off just above a pit.
 		foreach (var pit in Layout.ToxicPits)
@@ -534,6 +576,7 @@ public partial class GameWorld : Node2D
 			if (!pit.Rect.ContainsX(at.X) || pit.SurfaceY < at.Y - 40f || pit.SurfaceY - at.Y > blast.Radius * 2f) continue;
 			for (int i = -2; i <= 2; i++) _fx.Drops(new Vector2(at.X + i * blast.Radius * 0.35f, pit.SurfaceY), i % 2 == 0 ? splash : foam, 5, 1.1f, 0.45f);
 			_fx.Ring(new Vector2(at.X, pit.SurfaceY), 40f, blast.Radius * 1.6f, foam with { A = 0.85f }, 9f, 0.5f);
+			AudioManager.Sfx(SfxId.Splash);
 		}
 
 		Shake(0.8f, 0.06f);
@@ -551,6 +594,7 @@ public partial class GameWorld : Node2D
 		{
 			boss.TriggerHitFlash();
 			Comic(boss.GlobalPosition + new Vector2(0f, -350f), "ÉTOURDI ! DEFUSE !", Palette.DefuseGreenBright, 50);
+			AudioManager.Sfx(SfxId.BossStun);
 		}
 	}
 
@@ -560,6 +604,8 @@ public partial class GameWorld : Node2D
 	{
 		if (IsComplete || Magic.Protects(cause) || !Lives.Kill(cause)) return false;
 		Player.Die(cause);
+		AudioManager.Duck(0.35f, 0.85f);
+		AudioManager.Sfx(AudioEvents.ForDeath(cause));
 		CurrentGag = DeathGags.Pick(cause, _rng.RandiRange(0, 1000) + _gagSeed++);
 		var at = Player.GlobalPosition;
 		switch (cause)
@@ -603,8 +649,11 @@ public partial class GameWorld : Node2D
 		{
 			ClearBossMinions();
 			boss.ResetBoss();
+			_lastBossLaserPhase = BossLaserPhase.Idle;
+			AudioManager.Music(MusicSelector.ForLevel(Layout.Theme, bossActive: false), 0.5f);
 		}
 		Player.Respawn(Lives.RespawnPoint.ToGodot());
+		AudioManager.Sfx(SfxId.Respawn);
 		CurrentGag = null;
 		CameraLogic.Snap(Player.Center, Player.Facing);
 		_camera.Position = CameraLogic.Position.ToGodot();

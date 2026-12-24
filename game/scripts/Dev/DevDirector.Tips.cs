@@ -1,4 +1,6 @@
+using EddyBoomOver.Core.Audio;
 using EddyBoomOver.Core.Tips;
+using EddyBoomOver.Game.Audio;
 using EddyBoomOver.Game.Render;
 using Godot;
 
@@ -13,9 +15,11 @@ public partial class DevDirector
         await Until(() => _w.Tips.Current is not null, 4f);
         await Seconds(0.3f);
         CheckBubble("AS-01 first Chat-Bombe shows its tip", TipSubject.BombCat);
+        Check("AU-08 tip open sfx played", AudioManager.Instance?.HasPlayedSfx(SfxId.TipOpen) == true);
         await Until(() => _w.Tips.Current is null, TipGuide.Duration + 0.5f);
         await Seconds(0.5f);
         Check("AS-02 tip gone and remembered", !_w.TipBubble.Visible && _w.Tips.HasSeen(TipSubject.BombCat));
+        Check("AU-08 tip close sfx played", AudioManager.Instance?.HasPlayedSfx(SfxId.TipClose) == true);
     }
 
     private async Task CheckBossTip()

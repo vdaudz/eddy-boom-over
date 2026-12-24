@@ -20,4 +20,5 @@ public static class ActionNames
     public static readonly StringName Pause = GameActions.Pause;
     public static readonly StringName Restart = GameActions.Restart;
     public static readonly StringName Quit = GameActions.Quit;
+    public static readonly StringName Mute = GameActions.Mute;
 }

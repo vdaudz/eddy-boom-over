@@ -40,6 +40,7 @@ public static class DefaultBindings
         new(GameActions.Restart, ["R"], [PadButton.Back], []),
         // Gamepad quit = hold Back + Start (HoldCombo), see spec 006.
         new(GameActions.Quit, ["Q"], [], []),
+        new(GameActions.Mute, ["M"], [], []),
     ];
 
     public static ActionBinding For(string action) => All.Single(b => b.Action == action);

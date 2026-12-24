@@ -14,6 +14,7 @@ public static class GameActions
     public const string Pause = "pause";
     public const string Restart = "restart";
     public const string Quit = "quit";
+    public const string Mute = "mute";
 
     public static readonly string[] Movement = [MoveLeft, MoveRight, MoveUp, MoveDown];
     public static readonly string[] Gameplay = [MoveLeft, MoveRight, MoveUp, MoveDown, Jump, Attack, Defuse, Magic, Pause];

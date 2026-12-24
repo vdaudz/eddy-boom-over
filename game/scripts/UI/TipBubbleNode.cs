@@ -1,5 +1,7 @@
+using EddyBoomOver.Core.Audio;
 using EddyBoomOver.Core.Geometry;
 using EddyBoomOver.Core.Tips;
+using EddyBoomOver.Game.Audio;
 using EddyBoomOver.Game.Render;
 using EddyBoomOver.Game.World;
 using Godot;
@@ -28,6 +30,7 @@ public partial class TipBubbleNode : Node2D
     private float _age;
     private float _fade;
     private float _ghost;
+    private bool _closing;
 
     public TipBubbleNode(TipGuide guide)
     {
@@ -54,6 +57,11 @@ public partial class TipBubbleNode : Node2D
         }
         else if (Visible)
         {
+            if (!_closing)
+            {
+                _closing = true;
+                AudioManager.Sfx(SfxId.TipClose, 0.55f);
+            }
             _fade -= dt / FadeOut;
             if (_fade <= 0f) Visible = false;
         }
@@ -102,9 +110,11 @@ public partial class TipBubbleNode : Node2D
         _age = 0f;
         _fade = 1f;
         _ghost = 0f;
+        _closing = false;
         float w = MathF.Max(Width(tip.Title, TitleSize), MathF.Max(Width(tip.Line1, LineSize), Width(tip.Line2, LineSize)));
         _size = new Vector2(w + Padding * 2f, 162f);
         Visible = true;
+        AudioManager.Sfx(SfxId.TipOpen, 0.85f);
     }
 
     private static float Width(string text, int size) => Toon.Font.GetStringSize(text, HorizontalAlignment.Left, -1f, size).X;
